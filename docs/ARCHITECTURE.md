@@ -58,7 +58,15 @@ lets a future graphical app reuse the engine.
 6. The engine builds the results from its own records for those IDs. The model never supplies a
    path, a date or a snippet.
 
-`filedora search` skips the model and calls the same file tools directly.
+`filedora search` skips the model. It runs the keyword baseline (`tools/baseline.py`) through the
+same file policy, ranks files by how many distinct query words they contain, and doesn't interpret
+dates.
+
+A search is reported as **incomplete** when it may have missed files: results over the limit, the
+scan or time limit, files that could not be read (too large, not text, changed, unreadable), or
+approved folders that could not be searched. Files skipped on purpose by the safety rules (hidden,
+denied names, links, hard links) are listed separately and don't make a search incomplete. The
+JSON output always includes every skip count.
 
 ## Trust boundaries
 

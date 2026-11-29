@@ -25,7 +25,7 @@ def test_help_lists_commands() -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ["search", "x"],
+        # `search` is implemented; tests/unit/test_cli_search.py covers it.
         ["ask", "x"],
         ["doctor"],
     ],

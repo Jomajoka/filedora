@@ -54,8 +54,8 @@ CI never uses Ollama or a real model. Tests use a scripted fake model and genera
 ## Safety rules
 
 - Write safety tests with, or before, the code they cover.
-- **Never weaken, skip or delete a safety test** to make a build pass. If you think one is wrong,
-  open an issue.
+- **Never delete, skip or weaken any test** to make a build pass, and especially not a safety
+  test. If you think a test is wrong, explain why in the pull request or open an issue.
 - New dependencies need approval in an issue first. Say what they do and what license they use.
 
 ## Pull requests

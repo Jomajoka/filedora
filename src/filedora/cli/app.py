@@ -9,11 +9,13 @@ from typing import Annotated, NoReturn
 import typer
 
 from filedora import __version__
+from filedora.cli import search_output
 from filedora.cli.exit_codes import ExitCode
 from filedora.cli.sanitize import sanitize
 from filedora.config import ConfigError
 from filedora.engine import service
 from filedora.policy.folders import FolderRefused
+from filedora.policy.paths import UnsupportedPlatformError
 
 app = typer.Typer(
     name="filedora",
@@ -105,11 +107,28 @@ def folders_remove(
 
 @app.command()
 def search(
-    query: str,
+    query: Annotated[str, typer.Argument(help="Words to look for in file names and text.")],
     json_output: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
 ) -> None:
     """Plain keyword search, with no model."""
-    _not_implemented("search")
+    try:
+        result = service.search(query)
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    except service.NoApprovedFolders:
+        _fail(
+            "no approved folders. Add one with: filedora folders add PATH",
+            ExitCode.USAGE_OR_CONFIG,
+        )
+    except service.NoSearchWords as e:
+        _fail(str(e), ExitCode.USAGE_OR_CONFIG)
+    except UnsupportedPlatformError as e:
+        _fail(str(e), ExitCode.USAGE_OR_CONFIG)
+    if json_output:
+        typer.echo(search_output.to_json(result))
+    else:
+        for line in search_output.to_text(result):
+            typer.echo(line)
 
 
 @app.command()

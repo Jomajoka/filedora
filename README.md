@@ -1,7 +1,7 @@
 # FileDora
 
-> **Status: early development (pre-release).** Nothing works yet: the commands exist but only
-> say "not implemented yet". Follow progress in [CHANGELOG.md](CHANGELOG.md).
+> **Status: early development (pre-release).** `folders` and `search` work; `ask` and `doctor`
+> are not implemented yet. Follow progress in [CHANGELOG.md](CHANGELOG.md).
 
 FileDora is a command-line agent that finds files for you. You ask in plain language, for example
 *"find the internship notes I edited last month"*, and a model running **locally** through
@@ -43,7 +43,7 @@ Planned commands:
 | `filedora folders add PATH` | Approve a folder for searching |
 | `filedora folders list` | Show approved folders |
 | `filedora folders remove PATH` | Revoke a folder |
-| `filedora search QUERY` | Plain keyword search, no model |
+| `filedora search QUERY [--json]` | Plain keyword search, no model |
 | `filedora ask QUESTION` | Ask the agent |
 | `filedora doctor` | Check config, folders, Ollama and the model |
 

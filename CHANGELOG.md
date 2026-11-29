@@ -10,6 +10,12 @@ and are always listed.
 
 ### Added
 
+- `filedora search QUERY [--json]`: keyword search of the approved folders, with no model. It
+  ranks files by how many query words their name or text contains and shows matching lines. It
+  says when a search was incomplete (a limit was reached, files could not be read, or a folder
+  could not be searched) and how many files the safety rules skipped. `--json` output is
+  versioned (`schema_version` 1). It exits with 0 even when nothing matches, and 2 when no
+  folders are approved or the query has no search words.
 - Deterministic text-search snippets with case-insensitive matching, preserved line numbers and
   bounded previews for long matching lines.
 - `filedora folders add`, `list` and `remove`. Folders are checked before approval: drive and

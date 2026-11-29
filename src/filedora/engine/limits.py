@@ -9,6 +9,8 @@ MAX_READ_LINES = 200
 MAX_READ_CHARS = 8_000
 MAX_SNIPPETS = 3
 MAX_SNIPPET_CHARS = 200
+RUN_TIMEOUT_SECONDS = 300
+"""A whole run: one agent question, or one ``filedora search``."""
 
 TOOL_LIMITS = ToolLimits(
     max_results=MAX_RESULTS,
