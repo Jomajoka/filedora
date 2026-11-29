@@ -102,11 +102,11 @@ def test_search_writes_nothing_to_disk(approved_notes: Path, tmp_path: Path) -> 
 
 def test_search_strips_escape_codes_from_snippets(approved_notes: Path) -> None:
     (approved_notes / "colours.md").write_text(
-        "budget \x1b[31mred\x1b[0m \x1b]0;title\x07 ‮evil", encoding="utf-8"
+        "budget \x1b[31mred\x1b[0m \x1b]0;title\x07 \u202eevil", encoding="utf-8"
     )
     human = runner.invoke(app, ["search", "budget"])
     assert human.exit_code == 0
-    for unsafe in ("\x1b", "\x07", "‮"):
+    for unsafe in ("\x1b", "\x07", "\u202e"):
         assert unsafe not in human.stdout
 
     as_json = runner.invoke(app, ["search", "budget", "--json"])
@@ -126,4 +126,4 @@ def test_search_strips_escape_codes_from_file_names(approved_notes: Path) -> Non
     result = runner.invoke(app, ["search", "budget"])
     assert result.exit_code == 0
     assert "\x1b" not in result.stdout
-    assert "\u001b" in result.stdout
+    assert "\\u001b" in result.stdout  # the visible escape, not the character itself

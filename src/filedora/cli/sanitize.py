@@ -9,7 +9,8 @@ import re
 
 # C0 controls (includes ESC, newline and tab), DEL, C1 controls, and Unicode bidirectional
 # formatting characters that can reorder how text appears.
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]")
+# Written as escapes so no invisible character appears in the source.
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def sanitize(text: str) -> str:
