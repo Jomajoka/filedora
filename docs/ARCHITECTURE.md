@@ -36,9 +36,9 @@ Dashed boxes are **untrusted inputs**: the model's replies, file names and file 
 | Module | Responsibility |
 | --- | --- |
 | `cli/` | Parses commands and displays structured results from the engine. Strips terminal escape and control characters. The only layer that prints. |
-| `engine/` | Runs the agent loop, enforces the limits, builds prompts, keeps the per-run map from file IDs to paths, and emits trace events. Returns typed results; never prints or prompts. |
+| `engine/` | Runs the agent loop, owns the limits (`limits.py`), builds prompts, creates each run's tool context and emits trace events. Returns typed results; never prints or prompts. |
 | `models/` | The `ModelClient` interface, a scripted fake for tests, and the Ollama adapter. **All network access lives here.** |
-| `tools/` | The tools the model can call, their argument schemas, and the keyword-search baseline. |
+| `tools/` | The tools the model can call, their argument schemas, and the keyword-search baseline. Each run's `ToolContext` holds the file policy, the clock, the limits and the map from file IDs to files; tools receive limits from it and never import `engine/`. |
 | `policy/` | Approved folders, access checks and the deny list. **All access to user files goes through here.** |
 | `config.py`, `types.py`, `clock.py` | Config loading, shared typed records, and an injectable clock so tests are repeatable. |
 

@@ -53,3 +53,17 @@ def test_empty_text_no_matches_and_empty_terms_return_empty_lists() -> None:
 
 def test_zero_max_snippets_returns_empty_list() -> None:
     assert make_snippets("hit", ["hit"], max_snippets=0) == []
+
+
+@pytest.mark.parametrize("prefix", ["İ" * 30, "x" * 10 + "İ" * 20])
+def test_window_keeps_match_after_characters_that_grow_when_lowercased(prefix: str) -> None:
+    # "İ".lower() is two characters, so positions in line.lower() are not positions in line.
+    snippet = make_snippets(prefix + "needle" + "x" * 30, ["needle"], max_chars=20)[0]
+    assert "needle" in snippet.text
+    assert len(snippet.text) <= 20
+
+
+def test_window_keeps_a_match_that_contains_a_growing_character() -> None:
+    snippet = make_snippets("x" * 40 + "İstanbul" + "y" * 40, ["i̇stanbul"], max_chars=20)[0]
+    assert "İstanbul" in snippet.text
+    assert len(snippet.text) <= 20

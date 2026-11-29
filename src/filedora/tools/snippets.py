@@ -1,5 +1,7 @@
 """Build short, deterministic previews of text-search matches."""
 
+import bisect
+import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -10,6 +12,17 @@ class Snippet:
 
     line_number: int
     text: str
+
+
+def _original_span(line: str, start: int, end: int) -> tuple[int, int]:
+    """Map a span in ``line.lower()`` back to the same characters in ``line``.
+
+    Some characters get longer when lowercased (``"İ".lower()`` is two characters), so
+    positions in the lowercased line can be past the matching text in the original line.
+    """
+    # starts[i] is where line[i] begins in the lowercased line.
+    starts = list(itertools.accumulate((len(c.lower()) for c in line), initial=0))
+    return bisect.bisect_right(starts, start) - 1, bisect.bisect_left(starts, end)
 
 
 def _shorten_line(line: str, match_start: int, match_end: int, max_chars: int) -> str:
@@ -70,7 +83,7 @@ def make_snippets(
         if not match_positions:
             continue
 
-        match_start, match_end = min(match_positions)
+        match_start, match_end = _original_span(line, *min(match_positions))
         snippet_text = _shorten_line(line, match_start, match_end, max_chars)
         snippets.append(Snippet(line_number=line_number, text=snippet_text))
 

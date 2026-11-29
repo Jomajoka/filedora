@@ -6,6 +6,7 @@ it is in CI), a machine that cannot create a link makes the test fail instead of
 
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -48,3 +49,12 @@ def make_tree(root: Path, files: dict[str, str]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return root
+
+
+def set_modified(path: Path, when: datetime) -> Path:
+    """Set a file's modified time (Git does not keep them). ``when`` must have a timezone."""
+    if when.tzinfo is None:
+        raise ValueError("give set_modified a time with a timezone")
+    timestamp = when.timestamp()
+    os.utime(path, (timestamp, timestamp))
+    return path
