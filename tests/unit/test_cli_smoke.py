@@ -25,9 +25,6 @@ def test_help_lists_commands() -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ["folders", "add", "x"],
-        ["folders", "list"],
-        ["folders", "remove", "x"],
         ["search", "x"],
         ["ask", "x"],
         ["doctor"],

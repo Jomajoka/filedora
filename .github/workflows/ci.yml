@@ -47,6 +47,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - run: uv run pytest
+        env:
+          # Fail, don't skip, if this runner cannot create symlinks or junctions.
+          FILEDORA_REQUIRE_LINK_TESTS: "1"
 
   build:
     name: Build and install smoke test (${{ matrix.os }})

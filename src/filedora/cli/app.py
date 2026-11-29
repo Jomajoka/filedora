@@ -1,29 +1,40 @@
 """Typer application for the ``filedora`` command.
 
-Milestone 0: every subcommand is a stub that reports it is not implemented yet.
+The CLI only parses input and displays results from the engine. Anything shown that could come
+from the filesystem or the config goes through :func:`sanitize`.
 """
 
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
 from filedora import __version__
-
-EXIT_INTERNAL_ERROR = 1
+from filedora.cli.exit_codes import ExitCode
+from filedora.cli.sanitize import sanitize
+from filedora.config import ConfigError
+from filedora.engine import service
+from filedora.policy.folders import FolderRefused
 
 app = typer.Typer(
     name="filedora",
     help="Find files in folders you approve, using a local model.",
     no_args_is_help=True,
     add_completion=False,
+    # Never print local variables in tracebacks: they could hold file contents or questions.
+    pretty_exceptions_show_locals=False,
 )
 folders_app = typer.Typer(help="Manage approved folders.", no_args_is_help=True)
 app.add_typer(folders_app, name="folders")
 
 
-def _not_implemented(command: str) -> None:
+def _fail(message: str, code: ExitCode) -> NoReturn:
+    typer.echo(f"Error: {sanitize(message)}", err=True)
+    raise typer.Exit(code=code)
+
+
+def _not_implemented(command: str) -> NoReturn:
     typer.echo(f"filedora {command}: not implemented yet", err=True)
-    raise typer.Exit(code=EXIT_INTERNAL_ERROR)
+    raise typer.Exit(code=ExitCode.INTERNAL_ERROR)
 
 
 def _version_callback(value: bool) -> None:
@@ -48,21 +59,48 @@ def root(
 
 
 @folders_app.command("add")
-def folders_add(path: str) -> None:
+def folders_add(
+    path: Annotated[str, typer.Argument(help="The folder to approve.")],
+) -> None:
     """Validate and approve a folder."""
-    _not_implemented("folders add")
+    try:
+        result = service.add_folder(path)
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    except FolderRefused as e:
+        _fail(f"refused: {e}", ExitCode.USAGE_OR_CONFIG)
+    if result.already_approved:
+        typer.echo(f"Already approved: {sanitize(result.folder)}")
+    else:
+        typer.echo(f"Approved: {sanitize(result.folder)}")
 
 
 @folders_app.command("list")
 def folders_list() -> None:
     """Show approved folders."""
-    _not_implemented("folders list")
+    try:
+        folders = service.list_folders()
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    if not folders:
+        typer.echo("No approved folders. Add one with: filedora folders add PATH")
+        return
+    for folder in folders:
+        typer.echo(sanitize(folder))
 
 
 @folders_app.command("remove")
-def folders_remove(path: str) -> None:
+def folders_remove(
+    path: Annotated[str, typer.Argument(help="The approved folder to revoke.")],
+) -> None:
     """Revoke a folder, even if it no longer exists."""
-    _not_implemented("folders remove")
+    try:
+        removed = service.remove_folder(path)
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    except service.FolderNotApproved as e:
+        _fail(str(e), ExitCode.USAGE_OR_CONFIG)
+    typer.echo(f"Removed: {sanitize(removed)}")
 
 
 @app.command()
