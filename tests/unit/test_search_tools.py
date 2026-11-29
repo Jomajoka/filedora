@@ -1,5 +1,6 @@
 """search_files, search_text and read_file on generated dummy folders, with a fixed clock."""
 
+import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -347,8 +348,13 @@ def test_read_refuses_a_file_that_changed_since_the_search(notes: Path) -> None:
     ctx = context(notes)
     (hit,) = files(ctx, name_terms=["dal"]).hits
     target = notes / "recipes" / "dal.md"
-    target.unlink()
-    target.write_text("replaced", encoding="utf-8")
+    # Save the way editors do: write a new file, then rename it over the old one. Deleting
+    # first is not a reliable test: Linux can give the new file the old file's inode number,
+    # and then the replacement is indistinguishable from the original (it is still a regular
+    # file at an approved path, so reading it would not be a leak).
+    replacement = notes / "recipes" / "dal.md.new"
+    replacement.write_text("replaced", encoding="utf-8")
+    os.replace(replacement, target)
     result = read(ctx, file_id=hit.file.file_id)
     assert isinstance(result, ToolError)
     assert result.code == "file_unavailable"
