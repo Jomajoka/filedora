@@ -27,6 +27,12 @@ uv run filedora --help
 
 Run all of these before opening a pull request. CI runs the same checks on Windows and Linux.
 
+FileDora supports Windows and Linux. On macOS, many tests fail because the folder policy refuses
+unsupported systems; rely on CI, or use a Linux virtual machine or container.
+
+Some tests need to create symbolic links. On Windows that requires Developer Mode (Settings →
+System → For developers); without it those tests are skipped locally. CI never skips them.
+
 ```sh
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting (run without --check to fix)

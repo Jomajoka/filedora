@@ -8,6 +8,11 @@ and are always listed.
 
 ## [Unreleased]
 
+### Changed
+
+- FileDora now refuses to approve folders or search on operating systems other than Windows and
+  Linux, including macOS, because its safety checks are not implemented there.
+
 ### Added
 
 - `filedora folders add`, `list` and `remove`. Folders are checked before approval: drive and

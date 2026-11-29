@@ -12,12 +12,13 @@ import sys
 from enum import StrEnum
 from pathlib import Path, PureWindowsPath
 
-from filedora.policy.paths import is_link_or_reparse_point, is_within, normalized_parts
-
-# Windows reserved device names. They are reserved with any extension, too ("NUL.txt").
-_WINDOWS_DEVICE_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-    | {f"{prefix}{n}" for prefix in ("COM", "LPT") for n in "123456789¹²³"}
+from filedora.policy.paths import (
+    UnsupportedPlatformError,
+    is_link_or_reparse_point,
+    is_windows_device_name,
+    is_within,
+    normalized_parts,
+    require_supported_platform,
 )
 
 # Linux filesystem types that mean the data lives on another machine.
@@ -53,6 +54,7 @@ class RefusalReason(StrEnum):
     NETWORK = "network"
     SYSTEM = "system"
     HOME = "home"
+    UNSUPPORTED_PLATFORM = "unsupported_platform"
 
 
 class FolderRefused(Exception):
@@ -68,6 +70,10 @@ def validate_folder(raw: str) -> Path:
 
     Raises :class:`FolderRefused` if any rule fails.
     """
+    try:
+        require_supported_platform()
+    except UnsupportedPlatformError as e:
+        raise FolderRefused(RefusalReason.UNSUPPORTED_PLATFORM, str(e)) from None
     if not raw.strip():
         raise FolderRefused(RefusalReason.INVALID, "the path is empty")
     if raw.startswith(("\\\\", "//")):
@@ -178,8 +184,7 @@ def _check_windows_names(raw: str) -> None:
             continue
         if ":" in part:
             raise FolderRefused(RefusalReason.INVALID, "alternate data streams are not allowed")
-        stem = part.rstrip(" .").split(".", 1)[0].upper()
-        if stem in _WINDOWS_DEVICE_NAMES:
+        if is_windows_device_name(part):
             raise FolderRefused(RefusalReason.INVALID, "Windows device names are not allowed")
 
 

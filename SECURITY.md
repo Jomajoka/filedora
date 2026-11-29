@@ -42,6 +42,9 @@ code, not in the prompt:
 
 ## Known limits
 
+- **Windows and Linux only.** On any other operating system, including macOS, FileDora refuses
+  to approve folders or search, because its checks for links, network drives, system folders,
+  hidden files and case-insensitive paths are not implemented there.
 - FileDora is **not an operating system sandbox**. It runs with your user permissions.
 - A hostile process on your machine could change a file between FileDora's check and its open
   (a race condition). FileDora narrows that window but cannot close it.

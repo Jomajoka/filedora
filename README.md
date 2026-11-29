@@ -21,7 +21,8 @@ FileDora is a command-line agent that finds files for you. You ask in plain lang
 ## Requirements
 
 - Python 3.12 or newer
-- Windows or Linux
+- Windows or Linux. **macOS is not supported yet:** FileDora's safety checks are only written
+  for Windows and Linux, so on other systems it refuses to approve folders or search.
 - Ollama with a tool-calling model, for `filedora ask` (the default model is not chosen yet)
 
 ## Quickstart

@@ -1,5 +1,6 @@
-# Private design doc: kept locally, never published
+# Private maintainer notes: kept locally, never published
 docs/DESIGN.md
+docs/PROGRESS.md
 
 # Python
 __pycache__/
