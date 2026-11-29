@@ -26,6 +26,16 @@ from filedora.tools.query import STOP_WORDS, query_words
         ),
         (" \t -- ...", []),
         ("a\nreport\tand\nan\tinvoice", ["report", "invoice"]),
+        # Contraction and possessive fragments are dropped.
+        ("find anna's notes", ["anna", "notes"]),
+        (
+            "I'm sure we don't need Ravi's old drafts",
+            ["sure", "don", "need", "ravi", "old", "drafts"],
+        ),
+        ("you're right, I've done it, we'll see, I'd check", ["right", "done", "see", "check"]),
+        # Decomposed accents (e + U+0301) are normalized and stay part of the word.
+        ("cafe\u0301 menu", ["caf\u00e9", "menu"]),
+        ("caf\u00e9 cafe\u0301", ["caf\u00e9"]),
     ],
 )
 def test_query_words(query: str, expected: list[str]) -> None:
