@@ -38,16 +38,9 @@ def test_long_line_is_bounded_and_keeps_match_with_truncation_markers() -> None:
     assert snippet.text.endswith("…")
 
 
-@pytest.mark.parametrize(
-    ("line", "expected"),
-    [
-        ("needle" + "x" * 30, True),
-        ("x" * 30 + "needle", True),
-    ],
-)
-def test_long_line_matches_at_start_or_end(line: str, expected: bool) -> None:
+@pytest.mark.parametrize("line", ["needle" + "x" * 30, "x" * 30 + "needle"])
+def test_long_line_matches_at_start_or_end(line: str) -> None:
     snippet = make_snippets(line, ["needle"], max_chars=16)[0]
-    assert expected
     assert "needle" in snippet.text
     assert len(snippet.text) <= 16
 
