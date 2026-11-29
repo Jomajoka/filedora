@@ -113,6 +113,8 @@ def test_hidden_files_and_folders_are_skipped(notes: Path) -> None:
 @windows_only
 @pytest.mark.parametrize("attribute", [0x2, 0x4], ids=["hidden", "system"])
 def test_windows_hidden_and_system_attributes_are_skipped(notes: Path, attribute: int) -> None:
+    if sys.platform != "win32":  # tells the type checker ctypes.windll exists
+        pytest.fail("Windows only")
     import ctypes
 
     make_tree(notes, {"flagged.md": MARKER, "flagged-dir/inside.md": MARKER})

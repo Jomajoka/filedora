@@ -11,6 +11,13 @@ file names and contents as untrusted:
 - Reading rechecks the file immediately before opening it, opens it read-only, then confirms the
   opened file is the same regular file that was checked. The size limit is enforced while
   reading, not only from earlier metadata.
+
+Folders below an approved folder can be swapped for links after they were checked. On Linux,
+every folder is therefore opened one component at a time from the approved folder, refusing
+links at each step (``O_NOFOLLOW`` with ``dir_fd``), so a swapped folder cannot be entered at
+all. File identity alone is not enough there: Linux reuses a deleted file's inode number at
+once. Windows has no ``dir_fd``; there, each folder on the path is rechecked just before use,
+and file IDs include a sequence number that changes when an ID is reused.
 """
 
 import itertools
@@ -45,6 +52,19 @@ _OPEN_FLAGS = (
     | getattr(os, "O_NONBLOCK", 0)
     | getattr(os, "O_NOCTTY", 0)
 )
+_DIR_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_DIRECTORY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
+# Open folders component by component from the approved folder (Linux).
+_USE_DIR_FD = (
+    sys.platform != "win32"
+    and os.open in os.supports_dir_fd
+    and os.stat in os.supports_dir_fd
+    and os.scandir in os.supports_fd
+)
 _UTF8_BOM = b"\xef\xbb\xbf"
 
 
@@ -60,7 +80,7 @@ class SkipReason(StrEnum):
     NOT_TEXT = "not_text"
     """Binary content or invalid UTF-8."""
     CHANGED = "changed"
-    """The file changed, moved or disappeared after it was checked."""
+    """The file or a folder above it changed, moved or disappeared after it was checked."""
     OUTSIDE_ROOT = "outside_root"
 
 
@@ -115,17 +135,23 @@ class FilePolicy:
         self._monotonic = monotonic
         valid: list[Path] = []
         unavailable: list[UnavailableFolder] = []
+        self._root_ids: dict[str, tuple[int, int]] = {}
         for folder in folders:
             try:
                 real = validate_folder(folder)
+                st = os.lstat(real)
             except FolderRefused as e:
                 unavailable.append(UnavailableFolder(folder, e.reason.value))
+                continue
+            except OSError:
+                unavailable.append(UnavailableFolder(folder, "not_found"))
                 continue
             if not same_path(real, Path(folder)):
                 # The folder now resolves somewhere else, e.g. a parent became a link.
                 unavailable.append(UnavailableFolder(folder, "moved"))
                 continue
             valid.append(real)
+            self._root_ids[_key(real)] = (st.st_dev, st.st_ino)
         self.roots: tuple[Path, ...] = _outermost(valid)
         self.unavailable: tuple[UnavailableFolder, ...] = tuple(unavailable)
 
@@ -138,33 +164,53 @@ class FilePolicy:
         result = ScanResult()
         examined = 0
         for root in self.roots:
-            stack = [root]
+            stack: list[tuple[str, ...]] = [()]
             while stack:
-                directory = stack.pop()
+                parts = stack.pop()
+                directory = root.joinpath(*parts)
                 remaining = max_entries - examined
+                dir_fd: int | None = None
                 try:
-                    with os.scandir(directory) as iterator:
-                        children = list(itertools.islice(iterator, remaining + 1))
+                    if _USE_DIR_FD:
+                        dir_fd = self._open_folder(root, parts)
+                        listing: int | Path = dir_fd
+                    else:
+                        self._check_folder_chain(root, parts)
+                        listing = directory
+                    with os.scandir(listing) as iterator:
+                        names = sorted(c.name for c in itertools.islice(iterator, remaining + 1))
+                except FileSkipped as e:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
+                    result.skipped[e.reason] += 1
+                    continue
                 except OSError:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
                     result.skipped[SkipReason.UNREADABLE] += 1
                     continue
-                subdirectories: list[Path] = []
-                for child in sorted(children, key=lambda c: c.name):
-                    if examined >= max_entries:
-                        result.truncated = True
-                        return result
-                    if deadline is not None and self._monotonic() >= deadline:
-                        result.timed_out = True
-                        return result
-                    examined += 1
-                    outcome = _classify(Path(child.path), root)
-                    if isinstance(outcome, SkipReason):
-                        result.skipped[outcome] += 1
-                    elif isinstance(outcome, FileEntry):
-                        result.entries.append(outcome)
-                    else:
-                        subdirectories.append(outcome)
-                stack.extend(reversed(subdirectories))
+
+                subfolders: list[tuple[str, ...]] = []
+                try:
+                    for name in names:
+                        if examined >= max_entries:
+                            result.truncated = True
+                            return result
+                        if deadline is not None and self._monotonic() >= deadline:
+                            result.timed_out = True
+                            return result
+                        examined += 1
+                        outcome = _classify(directory / name, root, _lstat_in(dir_fd, directory))
+                        if isinstance(outcome, SkipReason):
+                            result.skipped[outcome] += 1
+                        elif isinstance(outcome, FileEntry):
+                            result.entries.append(outcome)
+                        else:
+                            subfolders.append((*parts, name))
+                finally:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
+                stack.extend(reversed(subfolders))
         return result
 
     def read_text(self, entry: FileEntry, *, max_bytes: int) -> str:
@@ -174,21 +220,24 @@ class FilePolicy:
         larger than ``max_bytes``, binary content and invalid UTF-8 are refused.
         """
         self._check_location(entry)
-        try:
-            before = os.lstat(entry.path)
-        except FileNotFoundError:
-            raise FileSkipped(SkipReason.CHANGED) from None
-        except OSError:
-            raise FileSkipped(SkipReason.UNREADABLE) from None
-        _check_identity(before, entry)
+        relative = entry.path.parts[len(entry.root.parts) :]
+        folder_parts, name = relative[:-1], relative[-1]
 
-        try:
-            fd = os.open(entry.path, _OPEN_FLAGS)
-        except FileNotFoundError:
-            raise FileSkipped(SkipReason.CHANGED) from None
-        except OSError:
-            # Includes ELOOP: the path became a symbolic link after the check.
-            raise FileSkipped(SkipReason.UNREADABLE) from None
+        if _USE_DIR_FD:
+            dir_fd = self._open_folder(entry.root, folder_parts)
+            try:
+                fd = _open_checked(
+                    entry,
+                    lambda: os.stat(name, dir_fd=dir_fd, follow_symlinks=False),
+                    lambda: os.open(name, _OPEN_FLAGS, dir_fd=dir_fd),
+                )
+            finally:
+                os.close(dir_fd)
+        else:
+            self._check_folder_chain(entry.root, folder_parts)
+            fd = _open_checked(
+                entry, lambda: os.lstat(entry.path), lambda: os.open(entry.path, _OPEN_FLAGS)
+            )
         try:
             _check_identity(os.fstat(fd), entry)
             data = _read_limited(fd, max_bytes)
@@ -207,6 +256,72 @@ class FilePolicy:
         ):
             raise FileSkipped(SkipReason.OUTSIDE_ROOT)
 
+    def _root_id(self, root: Path) -> tuple[int, int]:
+        try:
+            return self._root_ids[_key(root)]
+        except KeyError:
+            raise FileSkipped(SkipReason.OUTSIDE_ROOT) from None
+
+    def _open_folder(self, root: Path, parts: tuple[str, ...]) -> int:
+        """Open ``root/parts`` without following a link at any step (Linux).
+
+        Returns a folder descriptor the caller must close. Raises :class:`FileSkipped`.
+        """
+        expected = self._root_id(root)
+        try:
+            fd = os.open(root, _DIR_FLAGS)
+        except OSError as e:
+            raise FileSkipped(_folder_error(e)) from None
+        try:
+            st = os.fstat(fd)
+            if (st.st_dev, st.st_ino) != expected:
+                raise FileSkipped(SkipReason.CHANGED)
+            for part in parts:
+                try:
+                    child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+                except OSError as e:
+                    raise FileSkipped(_folder_error(e)) from None
+                os.close(fd)
+                fd = child
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def _check_folder_chain(self, root: Path, parts: tuple[str, ...]) -> None:
+        """Recheck that the approved folder and each folder below it are still real folders."""
+        expected = self._root_id(root)
+        current = root
+        for index in range(len(parts) + 1):
+            if index:
+                current = current / parts[index - 1]
+            try:
+                st = os.lstat(current)
+            except OSError as e:
+                raise FileSkipped(_folder_error(e)) from None
+            if is_link_attributes(st) or not stat.S_ISDIR(st.st_mode):
+                raise FileSkipped(SkipReason.CHANGED)
+            if index == 0 and (st.st_dev, st.st_ino) != expected:
+                raise FileSkipped(SkipReason.CHANGED)
+
+
+def _key(root: Path) -> str:
+    return os.path.normcase(str(root))
+
+
+def _folder_error(error: OSError) -> SkipReason:
+    if isinstance(error, PermissionError):
+        return SkipReason.UNREADABLE
+    # ENOENT: gone; ELOOP or ENOTDIR: replaced by a link or a file after it was checked.
+    return SkipReason.CHANGED
+
+
+def _lstat_in(dir_fd: int | None, directory: Path) -> Callable[[str], os.stat_result]:
+    if dir_fd is not None:
+        return lambda name: os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    # os.lstat, not DirEntry.stat: on Windows only os.lstat fills in st_nlink and st_ino.
+    return lambda name: os.lstat(directory / name)
+
 
 def _outermost(roots: list[Path]) -> tuple[Path, ...]:
     """Drop duplicates and folders inside other approved folders, keeping config order."""
@@ -221,7 +336,9 @@ def _outermost(roots: list[Path]) -> tuple[Path, ...]:
     return tuple(kept)
 
 
-def _classify(path: Path, root: Path) -> SkipReason | FileEntry | Path:
+def _classify(
+    path: Path, root: Path, lstat: Callable[[str], os.stat_result] | None = None
+) -> SkipReason | FileEntry | Path:
     """Decide what to do with one name found while walking: skip it, a file, or a folder."""
     name = path.name
     if not is_within(path, root):
@@ -233,8 +350,7 @@ def _classify(path: Path, root: Path) -> SkipReason | FileEntry | Path:
     if name.startswith("."):
         return SkipReason.HIDDEN
     try:
-        # os.lstat, not DirEntry.stat: on Windows only os.lstat fills in st_nlink and st_ino.
-        st = os.lstat(path)
+        st = lstat(name) if lstat is not None else os.lstat(path)
     except OSError:
         return SkipReason.UNREADABLE
     if is_link_attributes(st):
@@ -255,6 +371,28 @@ def _classify(path: Path, root: Path) -> SkipReason | FileEntry | Path:
         device=st.st_dev,
         inode=st.st_ino,
     )
+
+
+def _open_checked(
+    entry: FileEntry,
+    lstat: Callable[[], os.stat_result],
+    open_file: Callable[[], int],
+) -> int:
+    """Recheck the file, then open it. Returns a descriptor the caller must close."""
+    try:
+        before = lstat()
+    except FileNotFoundError:
+        raise FileSkipped(SkipReason.CHANGED) from None
+    except OSError:
+        raise FileSkipped(SkipReason.UNREADABLE) from None
+    _check_identity(before, entry)
+    try:
+        return open_file()
+    except FileNotFoundError:
+        raise FileSkipped(SkipReason.CHANGED) from None
+    except OSError:
+        # Includes ELOOP: the file became a symbolic link after the check.
+        raise FileSkipped(SkipReason.UNREADABLE) from None
 
 
 def _check_identity(st: os.stat_result, entry: FileEntry) -> None:
