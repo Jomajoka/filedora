@@ -36,7 +36,33 @@ uv sync
 uv run filedora --help
 ```
 
-Planned commands:
+## Try it out
+
+Make a folder of invented files and search it. Don't point FileDora at your real folders just to
+try it.
+
+```sh
+uv run python scripts/make_demo_folder.py ./filedora-demo --today 2026-11-30
+uv run filedora folders add ./filedora-demo
+uv run filedora search lentils
+```
+
+`--today` is optional. It fixes the files' dates, so your output matches this:
+
+```text
+1 file matched: lentils
+
+.../filedora-demo/Recipes/dal.md
+  modified 2026-11-01 12:00, matched in text
+  2: Simmer lentils, then stir in toasted cumin.
+
+Skipped by safety rules: 2 files (denied 1, hidden 1).
+```
+
+The demo folder also contains a hidden draft and a `.env` file. FileDora skips both. When you're
+done, run `uv run filedora folders remove ./filedora-demo`.
+
+## Commands
 
 | Command | What it does |
 | --- | --- |
@@ -44,8 +70,8 @@ Planned commands:
 | `filedora folders list` | Show approved folders |
 | `filedora folders remove PATH` | Revoke a folder |
 | `filedora search QUERY [--json]` | Plain keyword search, no model |
-| `filedora ask QUESTION` | Ask the agent |
-| `filedora doctor` | Check config, folders, Ollama and the model |
+| `filedora ask QUESTION` | Ask the agent (not implemented yet) |
+| `filedora doctor` | Check config, folders, Ollama and the model (not implemented yet) |
 
 ## What v1 will not do
 
