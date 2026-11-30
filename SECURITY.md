@@ -40,6 +40,8 @@ code, not in the prompt:
 - **Safe output.** Terminal control characters are stripped from everything shown on screen.
   Questions, transcripts and file contents are not written to disk.
 
+For every output reason and its platform-specific behavior, see [What FileDora skips and why](docs/ARCHITECTURE.md#what-filedora-skips-and-why).
+
 ## Known limits
 
 - **Windows and Linux only.** On any other operating system, including macOS, FileDora refuses
