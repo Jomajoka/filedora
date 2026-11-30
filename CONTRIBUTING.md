@@ -56,6 +56,11 @@ CI never uses Ollama or a real model. Tests use a scripted fake model and genera
 - Write safety tests with, or before, the code they cover.
 - **Never delete, skip or weaken any test** to make a build pass, and especially not a safety
   test. If you think a test is wrong, explain why in the pull request or open an issue.
+- The **Security test guard** check fails when a pull request removes, renames or newly skips a
+  test in `tests/security/`, or changes a `conftest.py` there. Adding tests, including new
+  platform-specific ones, is always fine. If your change really needs it, explain why in the
+  pull request description: the maintainer reviews it and, if they agree, adds the
+  `security-tests-approved` label. You don't need to do anything else.
 - New dependencies need approval in an issue first. Say what they do and what license they use.
 
 ## Pull requests

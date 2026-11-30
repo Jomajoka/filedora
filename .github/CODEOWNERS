@@ -6,6 +6,9 @@
 /src/filedora/models/      @jomajoka
 /src/filedora/config.py    @jomajoka
 /tests/security/           @jomajoka
+/tests/conftest.py         @jomajoka
+/tests/fixtures.py         @jomajoka
+/scripts/check_security_tests.py @jomajoka
 /.github/                  @jomajoka
 /pyproject.toml            @jomajoka
 /uv.lock                   @jomajoka

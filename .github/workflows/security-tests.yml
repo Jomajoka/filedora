@@ -1,0 +1,44 @@
+name: Security tests
+
+# Fails when a pull request removes, renames or newly skips a test in tests/security/,
+# unless the maintainer has added the security-tests-approved label.
+# It is a separate workflow so that adding the label re-runs only this check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# Least privilege: the guard only reads the code. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: security-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Security test guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare tests/security with the main branch
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'security-tests-approved') }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base"
+          git archive "$BASE_SHA" tests/security | tar -x -C "$base"
+          # Use the guard from main, so a pull request cannot change the check it is judged by.
+          # (Only the pull request that first adds the guard falls back to its own copy.)
+          if ! git show "$BASE_SHA:scripts/check_security_tests.py" > "$RUNNER_TEMP/guard.py"; then
+            cp scripts/check_security_tests.py "$RUNNER_TEMP/guard.py"
+          fi
+          args=()
+          if [ "$APPROVED" = "true" ]; then args+=(--approved); fi
+          python3 -I "$RUNNER_TEMP/guard.py" "$base/tests/security" tests/security "${args[@]}"
