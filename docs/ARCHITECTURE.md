@@ -78,4 +78,26 @@ JSON output always includes every skip count.
 | Engine → terminal | Paths, snippets, notes, errors | Control and escape characters stripped |
 | App → network | Model requests | Loopback address only; redirects and proxies disabled; cloud models refused |
 
+## What FileDora skips and why
+
+FileDora reports each skipped item in text output and in JSON `skipped_counts`. The reasons below come directly from `SkipReason`.
+
+| Reason (as shown in output) | What it means | Example | Why it's skipped |
+| --- | --- | --- | --- |
+| `hidden` | The name starts with a dot, or Windows marks the item hidden or system. | `Notes/.private-draft.md` | Hidden items commonly contain configuration or data the user did not intend to search. |
+| `denied` | The file or folder name matches the case-insensitive secret denylist. | `Project/credentials.json` | Credential files, private keys and secret-store folders must never reach search results or the model. |
+| `link` | The item is a symbolic link, Windows junction, or other reparse point. | `Notes/archive-link` | Following links could escape an approved folder or reach an unexpected target. |
+| `hard_link` | A regular file has more than one hard link. | `Notes/shared-copy.txt` | Another path could replace or expose the same file outside the approved tree. |
+| `invalid_name` | On Windows, the name contains `:` or is a reserved device name. | `Notes/CON.txt` | Windows device and alternate-stream names do not behave like ordinary files. |
+| `not_regular` | The item is neither a regular file nor a directory. | `Notes/import-pipe` | Devices, sockets and Linux FIFOs can block, stream unbounded data, or have side effects. |
+| `unreadable` | Metadata or contents could not be opened safely, including a permission error. | `Notes/private.txt` | FileDora does not bypass operating-system permissions or guess at partial data. |
+| `too_large` | Reading exceeded the configured byte limit. | `Notes/export.txt` | Bounded reads prevent excessive memory use and oversized model input. |
+| `not_text` | The file contains a NUL byte or is not valid UTF-8 text. | `Notes/photo.bin` | FileDora v1 searches UTF-8 text only and does not interpret binary data. |
+| `changed` | A file or parent folder moved, disappeared, or changed identity after it was checked. | `Notes/today.txt` | Revalidation prevents time-of-check/time-of-use swaps from redirecting a read. |
+| `outside_root` | The requested path or recorded root is not strictly inside a currently approved folder. | `../other-notes.txt` | Approved-folder boundaries are enforced in code, even if an internal entry is malformed. |
+
+`hidden`, `denied`, `link`, `hard_link`, `invalid_name`, `not_regular` and `outside_root` are **safety skips** and appear on the “Skipped by safety rules” line. `unreadable`, `too_large`, `not_text` and `changed` mean a potentially searchable file was missed, so they make the search **incomplete**.
+
+Platform details: Windows hidden/system attributes and reserved device names produce `hidden` and `invalid_name`; Windows junctions/reparse points produce `link`. Linux FIFOs, sockets and devices produce `not_regular`. The dot-name rule, denylist, link checks, hard-link checks and read-time limits apply on both supported platforms.
+
 See [SECURITY.md](../SECURITY.md) for the threat model and known limits.
