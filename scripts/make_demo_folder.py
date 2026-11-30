@@ -29,6 +29,8 @@ def create_demo(root: Path, today: date) -> None:
     ]
     if root.is_symlink() or root.is_junction():
         raise ValueError("destination must not be a link")
+    if root.exists() and not root.is_dir():
+        raise ValueError("destination is a file, not a folder")
     root.mkdir(exist_ok=True)
     if any(root.iterdir()):
         raise ValueError("destination must be an empty folder")

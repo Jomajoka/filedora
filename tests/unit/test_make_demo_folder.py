@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "make_demo_folder.py"
+
 
 def generate(root: Path, today: str = "2026-11-29") -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - local script, invented paths
-        [sys.executable, "scripts/make_demo_folder.py", str(root), "--today", today],
+        [sys.executable, str(SCRIPT), str(root), "--today", today],
         capture_output=True,
         text=True,
         check=False,
@@ -51,3 +53,5 @@ def test_refuses_occupied_destination(tmp_path: Path, directory: bool) -> None:
     assert marker.read_text(encoding="utf-8") == "keep"
     if directory:
         assert list(root.iterdir()) == [marker]
+    else:
+        assert "is a file, not a folder" in result.stderr
