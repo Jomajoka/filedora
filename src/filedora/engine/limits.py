@@ -11,6 +11,13 @@ MAX_SNIPPETS = 3
 MAX_SNIPPET_CHARS = 200
 RUN_TIMEOUT_SECONDS = 300
 """A whole run: one agent question, or one ``filedora search``."""
+MODEL_REQUEST_TIMEOUT_SECONDS = 120
+"""One request to the model; never longer than the time left in the run."""
+MAX_TURNS = 6
+"""Model requests per question, including repair attempts."""
+MAX_TOOL_CALLS_PER_TURN = 1
+MAX_REPAIRS = 2
+"""Invalid replies the model may correct, per question."""
 
 TOOL_LIMITS = ToolLimits(
     max_results=MAX_RESULTS,

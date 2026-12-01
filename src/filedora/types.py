@@ -5,9 +5,9 @@ to the user come from these records, never from model text.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from filedora.tools.snippets import Snippet
 
@@ -77,6 +77,91 @@ class ToolError(_Record):
 
     code: ToolErrorCode
     message: str
+
+
+ToolName = Literal["search_files", "search_text", "read_file", "finish"]
+
+
+class ToolSpec(_Record):
+    """A tool as described to the model: its name, what it does and a JSON Schema."""
+
+    name: ToolName
+    description: str
+    parameters: dict[str, Any]
+
+
+MAX_NOTE_CHARS = 500
+"""Longest note the model may give with ``finish``."""
+
+AgentStatus = Literal[
+    "ok",
+    "no_matches",
+    "step_limit",
+    "timeout",
+    "invalid_model_output",
+    "model_error",
+]
+
+AgentWarning = Literal["search_truncated", "files_missed", "folders_unavailable"]
+"""Why a run's searches may have missed files (see ``filedora search``'s "incomplete")."""
+
+TraceStatus = Literal[
+    "ok",
+    "tool_error",
+    "invalid_output",
+    "repeated_call",
+    "model_error",
+    "timeout",
+]
+
+
+class TraceEvent(_Record):
+    """One step of a run, as ``--verbose`` shows it.
+
+    There are deliberately no free text fields: no search terms, paths, file text or anything
+    the model wrote can be recorded here.
+    """
+
+    step: int = Field(ge=1)
+    tool: ToolName | None
+    """``None`` when the reply had no valid tool call."""
+    argument_count: int = Field(ge=0)
+    status: TraceStatus
+    duration_ms: float = Field(ge=0)
+
+
+class AgentStats(_Record):
+    turns: int = Field(ge=0)
+    """Model requests made, including repairs."""
+    tool_calls: int = Field(ge=0)
+    invalid_outputs: int = Field(ge=0)
+    repairs_used: int = Field(ge=0)
+    duration_seconds: float = Field(ge=0)
+
+
+class AgentResult(_Record):
+    """The outcome of one question.
+
+    ``hits`` are built from the engine's own records for the IDs the model chose, never from
+    model text. Only ``ok`` has hits; a run that stops at a limit returns none.
+    """
+
+    status: AgentStatus
+    hits: tuple[SearchHit, ...] = ()
+    note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    """Written by the model: show it labelled as such, and sanitized."""
+    warnings: tuple[AgentWarning, ...] = ()
+    skipped_counts: dict[str, int] = Field(default_factory=dict)
+    """Files and folders skipped during the run's searches, by reason."""
+    stats: AgentStats
+
+    @model_validator(mode="after")
+    def _hits_match_status(self) -> "AgentResult":
+        if self.status == "ok" and not self.hits:
+            raise ValueError("an ok result needs at least one hit")
+        if self.status != "ok" and self.hits:
+            raise ValueError(f"a {self.status} result has no hits")
+        return self
 
 
 def utc_offset_aware(value: datetime) -> bool:

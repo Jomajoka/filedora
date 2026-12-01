@@ -6,7 +6,7 @@ matched case-insensitively. Dates are ``YYYY-MM-DD`` and inclusive.
 
 import re
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import (
     AfterValidator,
@@ -18,11 +18,14 @@ from pydantic import (
     model_validator,
 )
 
-from filedora.types import ToolError
+from filedora.types import MAX_NOTE_CHARS as MAX_NOTE_CHARS
+from filedora.types import ToolError, ToolName, ToolSpec
 
 MAX_TERMS = 10
 MAX_TERM_CHARS = 100
 MAX_EXTENSIONS = 10
+MAX_FINISH_IDS = 20
+"""Most files ``finish`` may return: the same as the results per search."""
 TEXT_EXTENSIONS = frozenset({"txt", "md"})
 """The only file types whose contents are searched or read."""
 
@@ -55,6 +58,8 @@ def _normalize_extension(value: str) -> str:
 OptionalDay = Annotated[date | None, BeforeValidator(_parse_date)]
 Term = Annotated[str, Field(max_length=MAX_TERM_CHARS), AfterValidator(_check_term)]
 Extension = Annotated[str, AfterValidator(_normalize_extension)]
+FileId = Annotated[str, Field(pattern=r"^f[1-9][0-9]{0,8}$")]
+"""An ID given out in this run, such as ``f3``. Never a path."""
 
 
 class _Args(BaseModel):
@@ -63,11 +68,18 @@ class _Args(BaseModel):
 
 class _Filters(_Args):
     extensions: list[Extension] | None = Field(
-        default=None, min_length=1, max_length=MAX_EXTENSIONS
+        default=None,
+        min_length=1,
+        max_length=MAX_EXTENSIONS,
+        description="Only files with these extensions, such as md or txt.",
     )
-    modified_from: OptionalDay = None
-    modified_to: OptionalDay = None
-    limit: int | None = Field(default=None, ge=1)
+    modified_from: OptionalDay = Field(
+        default=None, description="Earliest modified date, YYYY-MM-DD, inclusive, local time."
+    )
+    modified_to: OptionalDay = Field(
+        default=None, description="Latest modified date, YYYY-MM-DD, inclusive, local time."
+    )
+    limit: int | None = Field(default=None, ge=1, description="Most results to return.")
     """Lowered to the engine's result limit when larger."""
 
     @model_validator(mode="after")
@@ -78,7 +90,12 @@ class _Filters(_Args):
 
 
 class SearchFilesArgs(_Filters):
-    name_terms: list[Term] | None = Field(default=None, min_length=1, max_length=MAX_TERMS)
+    name_terms: list[Term] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_TERMS,
+        description="Text that must appear in the file name. Every term must match.",
+    )
 
     @model_validator(mode="after")
     def _needs_a_filter(self) -> "SearchFilesArgs":
@@ -90,7 +107,11 @@ class SearchFilesArgs(_Filters):
 
 
 class SearchTextArgs(_Filters):
-    terms: list[Term] = Field(min_length=1, max_length=MAX_TERMS)
+    terms: list[Term] = Field(
+        min_length=1,
+        max_length=MAX_TERMS,
+        description="Text that must appear in the file. Every term must match.",
+    )
 
     @model_validator(mode="after")
     def _text_extensions_only(self) -> "SearchTextArgs":
@@ -100,10 +121,28 @@ class SearchTextArgs(_Filters):
 
 
 class ReadFileArgs(_Args):
-    file_id: str = Field(pattern=r"^f[1-9][0-9]{0,8}$")
-    start_line: int = Field(default=1, ge=1)
-    max_lines: int | None = Field(default=None, ge=1)
+    file_id: FileId = Field(description="A file ID from a search result, such as f3.")
+    start_line: int = Field(default=1, ge=1, description="First line to read, from 1.")
+    max_lines: int | None = Field(default=None, ge=1, description="How many lines to read.")
     """Lowered to the engine's line limit when larger."""
+
+
+class FinishArgs(_Args):
+    file_ids: list[FileId] = Field(
+        max_length=MAX_FINISH_IDS,
+        description="IDs of the files that answer the question, best first. Empty if none do.",
+    )
+    note: str | None = Field(
+        default=None,
+        max_length=MAX_NOTE_CHARS,
+        description="Optional short explanation for the user.",
+    )
+
+    @model_validator(mode="after")
+    def _no_repeats(self) -> "FinishArgs":
+        if len(set(self.file_ids)) != len(self.file_ids):
+            raise ValueError("each file ID may appear only once")
+        return self
 
 
 def parse_args[A: _Args](model: type[A], raw: Any) -> A | ToolError:
@@ -117,3 +156,64 @@ def parse_args[A: _Args](model: type[A], raw: Any) -> A | ToolError:
             problems.append(f"{where}: {error['msg']}" if where else error["msg"])
         message = "; ".join(problems)[:_MAX_ERROR_CHARS]
         return ToolError(code="invalid_arguments", message=message)
+
+
+TOOL_ARGS: Final[dict[ToolName, type[_Args]]] = {
+    "search_files": SearchFilesArgs,
+    "search_text": SearchTextArgs,
+    "read_file": ReadFileArgs,
+    "finish": FinishArgs,
+}
+"""The only tools the model may call, and the arguments each accepts."""
+
+_DESCRIPTIONS: Final[dict[ToolName, str]] = {
+    "search_files": (
+        "Find files in the approved folders by name, extension and modified date. Give at "
+        "least one filter. Returns files, newest first."
+    ),
+    "search_text": (
+        "Find .txt and .md files whose text contains every term (literal, ignoring case). "
+        "Returns files with matching lines, most matches first."
+    ),
+    "read_file": "Read lines from a .txt or .md file, using its ID from a search result.",
+    "finish": (
+        "End the search. Give the IDs of the files that answer the question, best first, or "
+        "an empty list if none do."
+    ),
+}
+
+
+def _simplify(node: Any) -> Any:
+    """Drop titles, null defaults and ``anyOf [..., null]`` that small models find confusing.
+
+    Leaving out an optional argument means the same as null, so the simpler schema accepts
+    everything the model should send.
+    """
+    if isinstance(node, list):
+        return [_simplify(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    node = {
+        key: value
+        for key, value in node.items()
+        if not (key == "title" and isinstance(value, str))
+        and not (key == "default" and value is None)
+    }
+    options = node.get("anyOf")
+    if isinstance(options, list):
+        non_null = [option for option in options if option != {"type": "null"}]
+        if len(non_null) == 1:
+            del node["anyOf"]
+            node = {**non_null[0], **node}
+    return {key: _simplify(value) for key, value in node.items()}
+
+
+TOOL_SPECS: Final[tuple[ToolSpec, ...]] = tuple(
+    ToolSpec(
+        name=name,
+        description=_DESCRIPTIONS[name],
+        parameters=_simplify(model.model_json_schema()),
+    )
+    for name, model in TOOL_ARGS.items()
+)
+"""The tools as described to the model."""
