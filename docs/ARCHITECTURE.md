@@ -80,7 +80,8 @@ JSON output always includes every skip count.
 
 ## What FileDora skips and why
 
-FileDora reports each skipped item in text output and in JSON `skipped_counts`. The reasons below come directly from `SkipReason`.
+FileDora reports each skipped item in text output and in JSON `skipped_counts`. The reasons below
+come directly from `SkipReason`.
 
 | Reason (as shown in output) | What it means | Example | Why it's skipped |
 | --- | --- | --- | --- |
@@ -96,10 +97,18 @@ FileDora reports each skipped item in text output and in JSON `skipped_counts`. 
 | `changed` | A file or parent folder moved, disappeared, or changed identity after it was checked. | `Notes/today.txt` | Revalidation prevents time-of-check/time-of-use swaps from redirecting a read. |
 | `outside_root` | A path or approved folder recorded during the search is not strictly inside a currently approved folder. This is a defensive check and should not appear in normal use; please report it if you see it. | `Notes/../other-notes.txt` | Approved-folder boundaries are enforced in code, even if an internal entry is malformed. |
 
-`hidden`, `denied`, `link`, `hard_link`, `invalid_name`, `not_regular` and `outside_root` are **safety skips** and appear on the “Skipped by safety rules” line. `unreadable`, `too_large`, `not_text` and `changed` mean a potentially searchable file was missed, so they make the search **incomplete**.
+`hidden`, `denied`, `link`, `hard_link`, `invalid_name`, `not_regular` and `outside_root` are
+**safety skips** and appear on the "Skipped by safety rules" line. `unreadable`, `too_large`,
+`not_text` and `changed` mean a potentially searchable file was missed, so they make the search
+**incomplete**.
 
-A skipped folder counts once and nothing inside it is examined, so one hidden folder can account for many files. Each item gets one reason, and the first matching rule wins: for example, `.env` and `.ssh` are reported as `denied`, not `hidden`.
+A skipped folder counts once and nothing inside it is examined, so one hidden folder can account for
+many files. Each item gets one reason, and the first matching rule wins: for example, `.env` and
+`.ssh` are reported as `denied`, not `hidden`.
 
-Platform details: Windows hidden/system attributes and reserved device names produce `hidden` and `invalid_name`; Windows junctions/reparse points produce `link`. Linux FIFOs, sockets and devices produce `not_regular`. The dot-name rule, denylist, link checks, hard-link checks and read-time limits apply on both supported platforms.
+Platform details: Windows hidden/system attributes and reserved device names produce `hidden` and
+`invalid_name`; Windows junctions/reparse points produce `link`. Linux FIFOs, sockets and devices
+produce `not_regular`. The dot-name rule, denylist, link checks, hard-link checks and read-time
+limits apply on both supported platforms.
 
 See [SECURITY.md](../SECURITY.md) for the threat model and known limits.
