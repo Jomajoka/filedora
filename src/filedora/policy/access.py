@@ -84,6 +84,20 @@ class SkipReason(StrEnum):
     OUTSIDE_ROOT = "outside_root"
 
 
+SAFETY_SKIPS = frozenset(
+    {
+        SkipReason.HIDDEN,
+        SkipReason.DENIED,
+        SkipReason.LINK,
+        SkipReason.HARD_LINK,
+        SkipReason.INVALID_NAME,
+        SkipReason.NOT_REGULAR,
+        SkipReason.OUTSIDE_ROOT,
+    }
+)
+"""Skipped on purpose by the safety rules. Every other reason means a file was missed."""
+
+
 class FileSkipped(Exception):
     """The file cannot be read under the policy."""
 

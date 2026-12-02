@@ -58,6 +58,42 @@ lets a future graphical app reuse the engine.
 6. The engine builds the results from its own records for those IDs. The model never supplies a
    path, a date or a snippet.
 
+### How a run ends
+
+The loop is `engine/agent.py`. Until the Ollama adapter exists, it runs only against the scripted
+fake model in tests; `filedora ask` is not connected yet.
+
+| Status | When |
+| --- | --- |
+| `ok` | The model called `finish` with one or more file IDs |
+| `no_matches` | The model called `finish` with an empty list |
+| `step_limit` | 6 model requests were made without a valid `finish` |
+| `timeout` | The run took 300 seconds, or one model request timed out |
+| `invalid_model_output` | A third invalid reply, after both repair attempts were used |
+| `model_error` | The model could not be reached or did not answer usably |
+
+Only `ok` returns results. A run that stops at a limit returns none, even if earlier searches
+found files.
+
+**Invalid replies** use one of 2 repair attempts: the model gets a short error and tries again.
+These are plain text with no tool call, more than one tool call, an unknown tool, arguments that
+aren't a valid JSON object, unknown or wrongly typed arguments, and a `finish` that names an ID
+no search in this run returned. Error messages never repeat the model's arguments.
+
+**Other refusals** don't use a repair: an identical repeated call (the model is told to change it
+or finish), and a tool error such as reading an unknown file ID.
+
+Every model request counts toward the 6, repairs included. Each request may take up to 120
+seconds, but never longer than the time left in the run. File IDs are valid for one run only.
+
+The result also reports whether any search was incomplete (`search_truncated`, `files_missed`,
+`folders_unavailable`) and the skip counts by reason. Each search rescans the folders, so each
+count is the largest seen in any one search rather than a total.
+
+**Tracing:** the engine emits one event per model request, with the step number, the tool name,
+the number of arguments, a status and the duration. Events have no free text fields, so they can
+never hold search terms, paths, file text or anything the model wrote.
+
 `filedora search` skips the model. It runs the keyword baseline (`tools/baseline.py`) through the
 same file policy, ranks files by how many distinct query words they contain, and doesn't interpret
 dates.

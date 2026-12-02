@@ -16,23 +16,10 @@ from typing import Any
 
 from filedora.cli.sanitize import sanitize
 from filedora.engine.service import SearchResult
-from filedora.policy.access import SkipReason
+from filedora.policy.access import SAFETY_SKIPS
 from filedora.types import SearchHit
 
 JSON_SCHEMA_VERSION = 1
-
-SAFETY_SKIPS = frozenset(
-    {
-        SkipReason.HIDDEN,
-        SkipReason.DENIED,
-        SkipReason.LINK,
-        SkipReason.HARD_LINK,
-        SkipReason.INVALID_NAME,
-        SkipReason.NOT_REGULAR,
-        SkipReason.OUTSIDE_ROOT,
-    }
-)
-"""Skipped on purpose by the safety rules. Every other reason means a file was missed."""
 
 
 def is_incomplete(result: SearchResult) -> bool:

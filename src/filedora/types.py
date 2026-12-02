@@ -65,6 +65,9 @@ ToolErrorCode = Literal[
     "unknown_file_id",
     "not_text_file",
     "file_unavailable",
+    "unknown_tool",
+    "invalid_reply",
+    "repeated_call",
 ]
 
 

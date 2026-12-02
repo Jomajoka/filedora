@@ -1,5 +1,7 @@
 """Every limit in one place. Starting values from the design; tune them after the baseline."""
 
+from dataclasses import dataclass
+
 from filedora.tools.context import ToolLimits
 
 MAX_RESULTS = 20
@@ -18,6 +20,17 @@ MAX_TURNS = 6
 MAX_TOOL_CALLS_PER_TURN = 1
 MAX_REPAIRS = 2
 """Invalid replies the model may correct, per question."""
+
+
+@dataclass(frozen=True)
+class AgentLimits:
+    max_turns: int = MAX_TURNS
+    max_repairs: int = MAX_REPAIRS
+    request_timeout_seconds: float = MODEL_REQUEST_TIMEOUT_SECONDS
+    run_timeout_seconds: float = RUN_TIMEOUT_SECONDS
+
+
+AGENT_LIMITS = AgentLimits()
 
 TOOL_LIMITS = ToolLimits(
     max_results=MAX_RESULTS,
