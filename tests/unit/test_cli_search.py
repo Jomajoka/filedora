@@ -144,6 +144,18 @@ def test_unreadable_file_makes_the_search_incomplete(notes: Path) -> None:
     assert search_json("trip")["incomplete"] is True
 
 
+def test_incomplete_and_safety_notices_appear_in_order(notes: Path) -> None:
+    (notes / "binary.md").write_bytes(b"trip\x00\x01")
+    (notes / "id_rsa").write_text("trip", encoding="utf-8")
+    result = runner.invoke(app, ["search", "trip"])
+    lines = result.stdout.splitlines()
+    incomplete = "Search incomplete: 1 file could not be read (not text 1)."
+    safety = "Skipped by safety rules: 2 files (denied 1, hidden 1)."
+    assert incomplete in lines
+    assert safety in lines
+    assert lines.index(incomplete) < lines.index(safety)
+
+
 def test_result_limit_makes_the_search_incomplete(
     notes: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

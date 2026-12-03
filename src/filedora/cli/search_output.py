@@ -23,7 +23,7 @@ JSON_SCHEMA_VERSION = 1
 
 
 def is_incomplete(result: SearchResult) -> bool:
-    return bool(result.response.truncated or result.unavailable or _missed(result))
+    return bool(result.response.truncated or result.unavailable or _split_skips(result)[0])
 
 
 def to_json(result: SearchResult) -> str:
@@ -75,31 +75,31 @@ def _hit_json(hit: SearchHit) -> dict[str, Any]:
     }
 
 
-def _missed(result: SearchResult) -> dict[str, int]:
-    return {
-        reason: count
-        for reason, count in result.response.skipped_counts.items()
-        if reason not in SAFETY_SKIPS
-    }
+def _split_skips(result: SearchResult) -> tuple[dict[str, int], dict[str, int]]:
+    """Split the skip counts into ``(missed, safety)``, keeping their order.
+
+    ``missed`` are files the user could not see in the results (so the search is incomplete);
+    ``safety`` are files skipped on purpose by the safety rules.
+    """
+    missed: dict[str, int] = {}
+    safety: dict[str, int] = {}
+    for reason, count in result.response.skipped_counts.items():
+        (safety if reason in SAFETY_SKIPS else missed)[reason] = count
+    return missed, safety
 
 
 def _notices(result: SearchResult) -> list[str]:
     notices: list[str] = []
+    missed, safety = _split_skips(result)
     if is_incomplete(result):
         reasons: list[str] = []
         if result.response.truncated:
             reasons.append("results or files examined reached a limit")
-        missed = _missed(result)
         if missed:
             reasons.append(f"{_files(sum(missed.values()))} could not be read ({_list(missed)})")
         for folder in result.unavailable:
             reasons.append(f"folder not searched: {sanitize(folder.folder)} ({folder.reason})")
         notices.append("Search incomplete: " + "; ".join(reasons) + ".")
-    safety = {
-        reason: count
-        for reason, count in result.response.skipped_counts.items()
-        if reason in SAFETY_SKIPS
-    }
     if safety:
         notices.append(
             f"Skipped by safety rules: {_files(sum(safety.values()))} ({_list(safety)})."
