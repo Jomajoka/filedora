@@ -55,3 +55,36 @@ def test_refuses_occupied_destination(tmp_path: Path, directory: bool) -> None:
         assert list(root.iterdir()) == [marker]
     else:
         assert "is a file, not a folder" in result.stderr
+
+
+def test_success_prints_what_was_created(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    result = generate(root)
+    assert result.returncode == 0, result.stderr
+    count = len([path for path in root.rglob("*") if path.is_file()])
+    assert result.stdout.splitlines() == [
+        f"Created a demo folder with {count} files at {root}",
+        f"To try it, run: filedora folders add {root}",
+    ]
+    assert result.stderr == ""
+
+
+def test_success_message_shows_the_path_as_typed(tmp_path: Path) -> None:
+    result = subprocess.run(  # noqa: S603 - local script, invented paths
+        [sys.executable, str(SCRIPT), "./typed-demo", "--today", "2026-11-29"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[1] == "To try it, run: filedora folders add ./typed-demo"
+
+
+def test_refusal_prints_nothing_on_stdout(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    root.write_text("keep", encoding="utf-8")
+    result = generate(root)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "destination is a file" in result.stderr

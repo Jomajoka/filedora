@@ -7,7 +7,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 
-def create_demo(root: Path, today: date) -> None:
+def create_demo(root: Path, today: date) -> int:
+    """Create the demo folder and return the number of files written."""
     first = today.replace(day=1)
     yesterday = today - timedelta(days=1)
     last_month = first - timedelta(days=1)
@@ -48,20 +49,24 @@ def create_demo(root: Path, today: date) -> None:
         binary.write(b"\xff\xd8\xff\xd9")
     stamp = datetime.combine(today, time(12)).timestamp()
     os.utime(photo, (stamp, stamp))
+    return len(files) + 1
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("path", type=Path)
+    parser.add_argument("path")  # Kept as typed, so the success message can show it unchanged.
     parser.add_argument(
         "--today", type=date.fromisoformat, default=date.today(), metavar="YYYY-MM-DD"
     )
     args = parser.parse_args(argv)
     try:
-        create_demo(args.path, args.today)
+        count = create_demo(Path(args.path), args.today)
     except (OSError, ValueError, OverflowError) as exc:
-        print(f"Cannot create demo at destination {args.path}: {exc}", file=sys.stderr)
+        print(f"Cannot create demo at destination {Path(args.path)}: {exc}", file=sys.stderr)
         return 2
+    noun = "file" if count == 1 else "files"
+    print(f"Created a demo folder with {count} {noun} at {args.path}")
+    print(f"To try it, run: filedora folders add {args.path}")
     return 0
 
 
