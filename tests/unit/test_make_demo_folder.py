@@ -55,3 +55,24 @@ def test_refuses_occupied_destination(tmp_path: Path, directory: bool) -> None:
         assert list(root.iterdir()) == [marker]
     else:
         assert "is a file, not a folder" in result.stderr
+
+
+def test_prints_summary_and_next_step_on_success(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    result = generate(root)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    files = [path for path in root.rglob("*") if path.is_file()]
+    assert result.stdout == (
+        f"Created a demo folder with {len(files)} files at {root}\n"
+        f"To try it, run: filedora folders add {root}\n"
+    )
+
+
+def test_refusal_prints_nothing_to_stdout(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    root.write_text("keep", encoding="utf-8")
+    result = generate(root)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "Cannot create demo at destination" in result.stderr
