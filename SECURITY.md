@@ -34,8 +34,9 @@ code, not in the prompt:
   path.
 - **Read-only, bounded tools.** There are no tools that write, delete, run commands or open files,
   and every tool has size, count and time limits.
-- **Local network only.** FileDora connects only to an Ollama server on a loopback address, with
-  redirects and proxies disabled. It refuses cloud models and runs only if it can establish that
+- **Local network only.** FileDora connects only to an Ollama server on a loopback IP address
+  such as `127.0.0.1` (host names, even `localhost`, are refused), with redirects and proxies
+  disabled. It refuses cloud models and runs only if it can establish that
   inference is local. It downloads no models and sends no telemetry.
 - **Safe output.** Terminal control characters are stripped from everything shown on screen.
   Questions, transcripts and file contents are not written to disk.

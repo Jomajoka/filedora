@@ -112,7 +112,7 @@ JSON output always includes every skip count.
 | Engine → files | Search and read requests | File policy: approved roots, real-path component checks, no links, revalidation on open, size limits |
 | Files → model | Names, snippets, text | Bounded output, marked as data; errors never reveal anything outside approved folders |
 | Engine → terminal | Paths, snippets, notes, errors | Control and escape characters stripped |
-| App → network | Model requests | Loopback address only; redirects and proxies disabled; cloud models refused |
+| App → network | Model requests | Literal loopback IP and port only (no host names, not even `localhost`), checked before connecting; redirects and proxies disabled; replies size-capped; a model is used only if Ollama lists it as installed, nothing marks it as remote (cloud), and it supports tool calling |
 
 ## What FileDora skips and why
 
