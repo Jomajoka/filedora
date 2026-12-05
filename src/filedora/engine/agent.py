@@ -8,12 +8,17 @@ to the model as tool messages. The run ends on a valid ``finish`` or at a limit.
 The final hits are built from the engine's own records of what the searches returned, for the
 IDs the model chose. Paths, dates and snippets never come from model text.
 
+Tool results sent to the model show each path relative to its approved folder (for example
+``Notes/Recipes/dal.md``), so the model never sees where the folder is, or the user's name in
+it. Results returned to the user keep the full path.
+
 This module never imports a particular model server's types; it only uses ``ModelClient``.
 """
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from pathlib import Path, PurePosixPath
 from typing import Any, get_args
 
 from filedora.clock import Clock
@@ -45,6 +50,7 @@ from filedora.types import (
     AgentStats,
     AgentStatus,
     AgentWarning,
+    FileRecord,
     ReadResponse,
     SearchHit,
     SearchResponse,
@@ -92,6 +98,7 @@ class _Run:
         self.limits = limits
         self.monotonic = monotonic
         self.on_trace = on_trace
+        self.roots = policy.roots
         self.started = monotonic()
         self.deadline = self.started + limits.run_timeout_seconds
         self.ctx = ToolContext(
@@ -246,8 +253,23 @@ class _Run:
         return None
 
     def _answer(self, call: ToolCall, result: SearchResponse | ReadResponse | ToolError) -> None:
-        content = _error_json(result) if isinstance(result, ToolError) else result.model_dump_json()
+        if isinstance(result, ToolError):
+            content = _error_json(result)
+        else:
+            content = self._for_model(result).model_dump_json()
         self.messages.append(Message(role="tool", tool_name=call.name, content=content))
+
+    def _for_model(self, result: SearchResponse | ReadResponse) -> SearchResponse | ReadResponse:
+        """The result with each path made relative to its approved folder."""
+        if isinstance(result, ReadResponse):
+            return result.model_copy(update={"file": self._relative(result.file)})
+        hits = tuple(
+            hit.model_copy(update={"file": self._relative(hit.file)}) for hit in result.hits
+        )
+        return result.model_copy(update={"hits": hits})
+
+    def _relative(self, record: FileRecord) -> FileRecord:
+        return record.model_copy(update={"path": model_path(record.path, self.roots)})
 
     def _trace(
         self, step_started: float, tool: ToolName | None, count: int, status: TraceStatus
@@ -286,6 +308,19 @@ class _Run:
                 duration_seconds=max(0.0, self.monotonic() - self.started),
             ),
         )
+
+
+def model_path(path: str, roots: Sequence[Path]) -> str:
+    """``path`` as the model sees it: the approved folder's name, then the path inside it.
+
+    Only path arithmetic, no file access. A path outside every folder (which the policy never
+    returns) shows only its file name.
+    """
+    full = Path(path)
+    for root in roots:
+        if full.is_relative_to(root):
+            return PurePosixPath(root.name, *full.relative_to(root).parts).as_posix()
+    return full.name
 
 
 def _known_tool(name: str) -> ToolName | None:
