@@ -12,10 +12,16 @@ This is the only module that opens network connections. The rules:
   cloud models carry ``remote_host`` or ``remote_model``), and it reports tool calling.
 
 Error messages never include what the server sent back.
+
+``chat`` sends the whole conversation each time with ``stream: false``, a temperature of 0 and a
+fixed context size, and returns the model's reply as received. Judging the reply (one known
+tool, valid arguments) is the engine's job, so odd tool calls are passed on, not rejected here.
+Any ``thinking`` text in the reply is dropped.
 """
 
 import ipaddress
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
@@ -23,10 +29,21 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from filedora.models.base import ModelError, ModelRefused, ModelTimeout
+from filedora.models.base import (
+    Message,
+    ModelError,
+    ModelRefused,
+    ModelReply,
+    ModelTimeout,
+    ToolCall,
+)
+from filedora.types import ToolSpec
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 METADATA_TIMEOUT_SECONDS = 10.0
+DEFAULT_CONTEXT_TOKENS = 16384
+"""Room for the prompt, the tool schemas and up to six turns of tool results. Ollama's own
+default is smaller, and a conversation that overflows it is silently cut. Chosen in milestone 3c."""
 _LOOPBACK_HINT = "Use a loopback address with a port, such as http://127.0.0.1:11434."
 
 
@@ -76,11 +93,21 @@ def parse_base_url(url: str) -> str:
 class OllamaClient:
     """A connection to Ollama at a checked loopback address.
 
+    ``model`` is the model ``chat`` uses; check it first with :meth:`check_model`.
     ``transport`` is for tests only: it replaces the network with a mock.
     """
 
-    def __init__(self, base_url: str, *, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        model: str = "",
+        context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
         self.base_url = parse_base_url(base_url)
+        self.model = model
+        self._options = {"temperature": 0, "num_ctx": context_tokens}
         self._http = httpx.Client(
             base_url=self.base_url,
             follow_redirects=False,
@@ -101,6 +128,33 @@ class OllamaClient:
 
     def close(self) -> None:
         self._http.close()
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """The model and settings sent with every chat request, for reports."""
+        return {"model": self.model, **self._options}
+
+    def chat(
+        self, messages: Sequence[Message], tools: Sequence[ToolSpec], *, timeout: float
+    ) -> ModelReply:
+        """Send the conversation and return the model's next reply."""
+        if not self.model:
+            raise ModelRefused("No model is set. Choose one that supports tool calling.")
+        body = {
+            "model": self.model,
+            "messages": [_message(message) for message in messages],
+            "tools": [_tool(spec) for spec in tools],
+            "stream": False,
+            "options": self._options,
+        }
+        message = self._request("POST", "/api/chat", body=body, timeout=timeout).get("message")
+        if not isinstance(message, dict):
+            raise _unreadable()
+        content = message.get("content", "")
+        tool_calls = message.get("tool_calls") or []
+        if not isinstance(content, str) or not isinstance(tool_calls, list):
+            raise _unreadable()
+        return ModelReply(content=content, tool_calls=tuple(_tool_call(c) for c in tool_calls))
 
     def version(self, *, timeout: float = METADATA_TIMEOUT_SECONDS) -> str:
         data = self._request("GET", "/api/version", timeout=timeout)
@@ -168,6 +222,44 @@ class OllamaClient:
         if not isinstance(data, dict):
             raise _unreadable()
         return data
+
+
+def _message(message: Message) -> dict[str, Any]:
+    sent: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        sent["tool_calls"] = [
+            {
+                "function": {
+                    "name": call.name,
+                    # Ollama expects an object; anything else was already refused as invalid.
+                    "arguments": call.arguments if isinstance(call.arguments, dict) else {},
+                }
+            }
+            for call in message.tool_calls
+        ]
+    if message.tool_name is not None:
+        sent["tool_name"] = message.tool_name
+    return sent
+
+
+def _tool(spec: ToolSpec) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": spec.name,
+            "description": spec.description,
+            "parameters": spec.parameters,
+        },
+    }
+
+
+def _tool_call(raw: object) -> ToolCall:
+    """A tool call as received. A missing or non-text name becomes "", an unknown tool."""
+    function = raw.get("function") if isinstance(raw, dict) else None
+    if not isinstance(function, dict):
+        return ToolCall(name="", arguments=None)
+    name = function.get("name")
+    return ToolCall(name=name if isinstance(name, str) else "", arguments=function.get("arguments"))
 
 
 def _names(entry: dict[str, Any]) -> set[str]:
