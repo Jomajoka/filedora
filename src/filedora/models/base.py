@@ -61,6 +61,14 @@ class ModelTimeout(ModelError):
     """The model did not answer within the time allowed."""
 
 
+class ModelRefused(ModelError):
+    """FileDora will not use this model server or model.
+
+    For example: an address that isn't on this computer, a cloud model, a model that isn't
+    installed, or one without tool calling. The message says what to change.
+    """
+
+
 class ModelClient(Protocol):
     def chat(
         self, messages: Sequence[Message], tools: Sequence[ToolSpec], *, timeout: float
