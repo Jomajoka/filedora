@@ -60,8 +60,8 @@ lets a future graphical app reuse the engine.
 
 ### How a run ends
 
-The loop is `engine/agent.py`. Until the Ollama adapter exists, it runs only against the scripted
-fake model in tests; `filedora ask` is not connected yet.
+The loop is `engine/agent.py`. The Ollama adapter (`models/ollama.py`) can now carry the
+conversation, but `filedora ask` is not connected yet, so the loop still runs only in tests.
 
 | Status | When |
 | --- | --- |
@@ -110,7 +110,7 @@ JSON output always includes every skip count.
 | --- | --- | --- |
 | Model → engine | Tool calls, `finish`, notes | Schema validation, one call per turn, limits, unknown IDs rejected, notes length-capped and labelled as model-written |
 | Engine → files | Search and read requests | File policy: approved roots, real-path component checks, no links, revalidation on open, size limits |
-| Files → model | Names, snippets, text | Bounded output, marked as data; errors never reveal anything outside approved folders |
+| Files → model | Names, snippets, text | Bounded output, marked as data; paths shown relative to their approved folder (for example `Notes/Recipes/dal.md`); errors never reveal anything outside approved folders |
 | Engine → terminal | Paths, snippets, notes, errors | Control and escape characters stripped |
 | App → network | Model requests | Literal loopback IP and port only (no host names, not even `localhost`), checked before connecting; redirects and proxies disabled; replies size-capped; a model is used only if Ollama lists it as installed, nothing marks it as remote (cloud), and it supports tool calling |
 
