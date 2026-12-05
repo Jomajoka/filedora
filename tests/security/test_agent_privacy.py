@@ -193,3 +193,27 @@ def test_model_text_is_not_sent_back_as_a_system_or_user_instruction(
     for message in model.calls[-1].messages:
         if message.role in ("system", "user"):
             assert injected not in message.content, message
+
+
+def test_the_model_sees_paths_only_relative_to_the_approved_folder(
+    tree: tuple[Path, Path],
+) -> None:
+    allowed, _ = tree
+    result, model = run(
+        allowed,
+        [
+            tool_call_reply("search_text", {"terms": ["budget"]}),
+            tool_call_reply("search_files", {"name_terms": ["budget"]}),
+            tool_call_reply("read_file", {"file_id": "f1"}),
+            tool_call_reply("finish", {"file_ids": ["f1"]}),
+        ],
+    )
+
+    above = allowed.parent
+    sent = everything_sent(model)
+    assert "Notes/budget.md" in sent
+    for leaked in (str(above), json.dumps(str(above))[1:-1], above.parent.name):
+        assert leaked not in sent
+    # The user still gets the full path, from the engine's records.
+    (hit,) = result.hits
+    assert hit.file.path == str(allowed / "budget.md")
