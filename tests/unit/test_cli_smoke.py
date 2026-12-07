@@ -18,15 +18,15 @@ def test_version() -> None:
 def test_help_lists_commands() -> None:
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in ("folders", "search", "ask", "doctor"):
+    for command in ("folders", "search", "ask", "model", "doctor"):
         assert command in result.stdout
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        # `search` is implemented; tests/unit/test_cli_search.py covers it.
-        ["ask", "x"],
+        # `search`, `ask` and `model set` are implemented; tests/unit/test_cli_search.py,
+        # test_cli_ask.py, test_cli_model.py and tests/security/test_ask_privacy.py cover them.
         ["doctor"],
     ],
 )
