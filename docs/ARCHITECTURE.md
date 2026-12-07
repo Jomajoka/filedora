@@ -60,8 +60,10 @@ lets a future graphical app reuse the engine.
 
 ### How a run ends
 
-The loop is `engine/agent.py`. The Ollama adapter (`models/ollama.py`) can now carry the
-conversation, but `filedora ask` is not connected yet, so the loop still runs only in tests.
+The loop is `engine/agent.py`; `engine/service.py` connects it to the Ollama adapter
+(`models/ollama.py`) for `filedora ask`. Before any request is sent, the engine checks the
+question, the config, the approved folders, the model name, the platform and the Ollama address;
+then Ollama must confirm that the model is installed, runs locally and supports tool calling.
 
 | Status | When |
 | --- | --- |

@@ -1,7 +1,8 @@
 # FileDora
 
-> **Status: early development (pre-release).** `folders` and `search` work; `ask` and `doctor`
-> are not implemented yet. Follow progress in [CHANGELOG.md](CHANGELOG.md).
+> **Status: early development (pre-release).** `folders`, `search`, `model set` and `ask` work;
+> `doctor` is not implemented yet, and no default model has been chosen. Follow progress in
+> [CHANGELOG.md](CHANGELOG.md).
 
 FileDora is a command-line agent that finds files for you. You ask in plain language, for example
 *"find the internship notes I edited last month"*, and a model running **locally** through
@@ -62,6 +63,26 @@ Skipped by safety rules: 2 files (denied 1, hidden 1).
 The demo folder also contains a hidden draft and a `.env` file. FileDora skips both. When you're
 done, run `uv run filedora folders remove ./filedora-demo`.
 
+### Asking the model
+
+`filedora ask` needs [Ollama](https://ollama.com) running on this computer and an installed model
+that supports tool calling. Choose it once; FileDora checks that it is installed, runs locally
+(not an Ollama cloud model) and supports tool calling before saving it:
+
+```sh
+ollama pull MODEL
+uv run filedora model set MODEL
+uv run filedora ask "where is my dal recipe?"
+```
+
+`--model NAME` uses another model for one question without saving it. `--verbose` prints each
+step on stderr (tool names, argument counts, statuses and timings, never file contents, search
+terms or paths). `--json` prints the result as JSON (`schema_version` 1).
+
+`ask` exits with 0 when it answered (including when nothing matched), 2 for a usage or config
+problem (such as no approved folders or no model set), 3 when Ollama or the model is unavailable
+or refused, and 4 when the model stopped at a limit or did not give a valid answer.
+
 ## Commands
 
 | Command | What it does |
@@ -70,7 +91,8 @@ done, run `uv run filedora folders remove ./filedora-demo`.
 | `filedora folders list [--json]` | Show approved folders |
 | `filedora folders remove PATH` | Revoke a folder |
 | `filedora search QUERY [--json]` | Plain keyword search, no model |
-| `filedora ask QUESTION` | Ask the agent (not implemented yet) |
+| `filedora model set NAME` | Choose the Ollama model (checked before it is saved) |
+| `filedora ask QUESTION [--json] [--verbose] [--model NAME]` | Ask the local model to find files |
 | `filedora doctor` | Check config, folders, Ollama and the model (not implemented yet) |
 
 ## What v1 will not do

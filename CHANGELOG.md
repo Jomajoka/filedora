@@ -10,6 +10,15 @@ and are always listed.
 
 ### Added
 
+- `filedora ask QUESTION`: a model running locally in Ollama searches the approved folders and
+  lists the files it chose, with the same paths, dates and snippets as `filedora search`. Its
+  note, if any, is labelled as written by the model. `--json` output is versioned
+  (`schema_version` 1), `--verbose` prints each step on stderr without file contents, search
+  terms or paths, and `--model NAME` uses another model for one question without saving it.
+  Exit codes: 0 answered (including no matches), 2 usage or config error, 3 Ollama or the model
+  unavailable or refused, 4 the model stopped at a limit or gave no valid answer.
+- `filedora model set NAME`: saves the model to use, only after Ollama confirms it is installed,
+  runs on this computer (not a cloud model) and supports tool calling.
 - Generate an invented, dated sample folder with
   `uv run python scripts/make_demo_folder.py PATH [--today YYYY-MM-DD]`.
 - `filedora search QUERY [--json]`: keyword search of the approved folders, with no model. It
