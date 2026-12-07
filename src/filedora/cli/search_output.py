@@ -12,6 +12,7 @@ search incomplete. They are listed on a separate line.
 """
 
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from filedora.cli.sanitize import sanitize
@@ -23,7 +24,8 @@ JSON_SCHEMA_VERSION = 1
 
 
 def is_incomplete(result: SearchResult) -> bool:
-    return bool(result.response.truncated or result.unavailable or _split_skips(result)[0])
+    missed, _ = split_skips(result.response.skipped_counts)
+    return bool(result.response.truncated or result.unavailable or missed)
 
 
 def to_json(result: SearchResult) -> str:
@@ -31,7 +33,7 @@ def to_json(result: SearchResult) -> str:
     data: dict[str, Any] = {
         "schema_version": JSON_SCHEMA_VERSION,
         "words": list(result.words),
-        "hits": [_hit_json(hit) for hit in response.hits],
+        "hits": [hit_json(hit) for hit in response.hits],
         "incomplete": is_incomplete(result),
         "truncated": response.truncated,
         "skipped_counts": dict(response.skipped_counts),
@@ -52,17 +54,35 @@ def to_text(result: SearchResult) -> list[str]:
     else:
         lines.append(f"No files matched: {words}")
     for hit in response.hits:
-        lines.append("")
-        lines.append(sanitize(hit.file.path))
-        modified = hit.file.modified_at.strftime("%Y-%m-%d %H:%M")
-        lines.append(f"  modified {modified}, matched in {' and '.join(hit.matched_on)}")
-        for snippet in hit.snippets:
-            lines.append(f"  {snippet.line_number}: {sanitize(snippet.text)}")
-    lines.extend(_notices(result))
+        lines.extend(hit_lines(hit))
+    unavailable = [
+        f"folder not searched: {sanitize(folder.folder)} ({folder.reason})"
+        for folder in result.unavailable
+    ]
+    lines.extend(
+        notices(
+            truncated=response.truncated,
+            skipped_counts=response.skipped_counts,
+            unavailable=unavailable,
+        )
+    )
     return lines
 
 
-def _hit_json(hit: SearchHit) -> dict[str, Any]:
+def hit_lines(hit: SearchHit) -> list[str]:
+    """One hit as text, after a blank line. Shared with ``filedora ask``."""
+    modified = hit.file.modified_at.strftime("%Y-%m-%d %H:%M")
+    lines = [
+        "",
+        sanitize(hit.file.path),
+        f"  modified {modified}, matched in {' and '.join(hit.matched_on)}",
+    ]
+    lines.extend(f"  {s.line_number}: {sanitize(s.text)}" for s in hit.snippets)
+    return lines
+
+
+def hit_json(hit: SearchHit) -> dict[str, Any]:
+    """One hit as JSON. Shared with ``filedora ask``."""
     # Per-run file IDs mean nothing outside the run, so they are left out.
     return {
         "path": hit.file.path,
@@ -75,7 +95,7 @@ def _hit_json(hit: SearchHit) -> dict[str, Any]:
     }
 
 
-def _split_skips(result: SearchResult) -> tuple[dict[str, int], dict[str, int]]:
+def split_skips(skipped_counts: Mapping[str, int]) -> tuple[dict[str, int], dict[str, int]]:
     """Split the skip counts into ``(missed, safety)``, keeping their order.
 
     ``missed`` are files the user could not see in the results (so the search is incomplete);
@@ -83,28 +103,31 @@ def _split_skips(result: SearchResult) -> tuple[dict[str, int], dict[str, int]]:
     """
     missed: dict[str, int] = {}
     safety: dict[str, int] = {}
-    for reason, count in result.response.skipped_counts.items():
+    for reason, count in skipped_counts.items():
         (safety if reason in SAFETY_SKIPS else missed)[reason] = count
     return missed, safety
 
 
-def _notices(result: SearchResult) -> list[str]:
-    notices: list[str] = []
-    missed, safety = _split_skips(result)
-    if is_incomplete(result):
-        reasons: list[str] = []
-        if result.response.truncated:
-            reasons.append("results or files examined reached a limit")
-        if missed:
-            reasons.append(f"{_files(sum(missed.values()))} could not be read ({_list(missed)})")
-        for folder in result.unavailable:
-            reasons.append(f"folder not searched: {sanitize(folder.folder)} ({folder.reason})")
-        notices.append("Search incomplete: " + "; ".join(reasons) + ".")
+def notices(
+    *, truncated: bool, skipped_counts: Mapping[str, int], unavailable: Sequence[str]
+) -> list[str]:
+    """The "Search incomplete" and "Skipped by safety rules" lines. Shared with ``filedora ask``.
+
+    ``unavailable`` describes the folders that could not be searched, already sanitized.
+    """
+    lines: list[str] = []
+    missed, safety = split_skips(skipped_counts)
+    reasons: list[str] = []
+    if truncated:
+        reasons.append("results or files examined reached a limit")
+    if missed:
+        reasons.append(f"{_files(sum(missed.values()))} could not be read ({_list(missed)})")
+    reasons.extend(unavailable)
+    if reasons:
+        lines.append("Search incomplete: " + "; ".join(reasons) + ".")
     if safety:
-        notices.append(
-            f"Skipped by safety rules: {_files(sum(safety.values()))} ({_list(safety)})."
-        )
-    return ["", *notices] if notices else []
+        lines.append(f"Skipped by safety rules: {_files(sum(safety.values()))} ({_list(safety)}).")
+    return ["", *lines] if lines else []
 
 
 def _files(count: int) -> str:

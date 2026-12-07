@@ -10,13 +10,15 @@ from typing import Annotated, NoReturn
 import typer
 
 from filedora import __version__
-from filedora.cli import search_output
+from filedora.cli import ask_output, search_output
 from filedora.cli.exit_codes import ExitCode
 from filedora.cli.sanitize import sanitize
 from filedora.config import ConfigError
 from filedora.engine import service
+from filedora.models.base import ModelError
 from filedora.policy.folders import FolderRefused
 from filedora.policy.paths import UnsupportedPlatformError
+from filedora.types import TraceEvent
 
 FOLDERS_JSON_SCHEMA_VERSION = 1
 
@@ -30,6 +32,8 @@ app = typer.Typer(
 )
 folders_app = typer.Typer(help="Manage approved folders.", no_args_is_help=True)
 app.add_typer(folders_app, name="folders")
+model_app = typer.Typer(help="Choose the local model.", no_args_is_help=True)
+app.add_typer(model_app, name="model")
 
 
 def _fail(message: str, code: ExitCode) -> NoReturn:
@@ -147,13 +151,69 @@ def search(
 
 @app.command()
 def ask(
-    question: str,
+    question: Annotated[str, typer.Argument(help="What you are looking for, in your own words.")],
     json_output: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
-    verbose: Annotated[bool, typer.Option("--verbose", help="Show tool steps.")] = False,
-    model: Annotated[str | None, typer.Option("--model", help="Model name.")] = None,
+    verbose: Annotated[
+        bool, typer.Option("--verbose", help="Show each step on stderr (no file contents).")
+    ] = False,
+    model: Annotated[
+        str | None, typer.Option("--model", help="Use this model for this question only.")
+    ] = None,
 ) -> None:
-    """Ask the agent to find files."""
-    _not_implemented("ask")
+    """Ask the local model to find files."""
+    try:
+        answer = service.ask(question, model=model, on_trace=_print_trace if verbose else None)
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    except service.NoApprovedFolders:
+        _fail(
+            "no approved folders. Add one with: filedora folders add PATH",
+            ExitCode.USAGE_OR_CONFIG,
+        )
+    except service.NoModelSet:
+        _fail(
+            "no model is set. Choose one that supports tool calling with: filedora model set NAME",
+            ExitCode.USAGE_OR_CONFIG,
+        )
+    except (service.EmptyInput, UnsupportedPlatformError) as e:
+        _fail(str(e), ExitCode.USAGE_OR_CONFIG)
+    except ModelError as e:
+        _fail(str(e), ExitCode.MODEL_UNAVAILABLE)
+
+    result = answer.result
+    if verbose:
+        typer.echo(ask_output.stats_line(result.stats), err=True)
+    code = ask_output.exit_code(result)
+    if json_output:
+        typer.echo(ask_output.to_json(answer))
+    elif code == ExitCode.OK:
+        for line in ask_output.to_text(result):
+            typer.echo(line)
+    problem = ask_output.problem(result)
+    if problem is not None:
+        _fail(problem, code)
+
+
+def _print_trace(event: TraceEvent) -> None:
+    typer.echo(ask_output.trace_line(event), err=True)
+
+
+@model_app.command("set")
+def model_set(
+    name: Annotated[
+        str, typer.Argument(help="An installed Ollama model that supports tool calling.")
+    ],
+) -> None:
+    """Check a model with Ollama and save it as the one to use."""
+    try:
+        local = service.set_model(name)
+    except ConfigError as e:
+        _fail(f"config: {e}", ExitCode.USAGE_OR_CONFIG)
+    except service.EmptyInput as e:
+        _fail(str(e), ExitCode.USAGE_OR_CONFIG)
+    except ModelError as e:
+        _fail(str(e), ExitCode.MODEL_UNAVAILABLE)
+    typer.echo(f"Model set: {sanitize(local.name)}")
 
 
 @app.command()

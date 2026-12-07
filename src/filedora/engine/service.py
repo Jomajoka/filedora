@@ -4,19 +4,22 @@ Functions here return typed results and raise typed errors. They never print or 
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from filedora.clock import Clock, SystemClock
 from filedora.config import Config, load_config, save_config
+from filedora.engine.agent import run_agent
 from filedora.engine.limits import RUN_TIMEOUT_SECONDS, TOOL_LIMITS
+from filedora.models.ollama import LocalModel, OllamaClient
 from filedora.policy.access import FilePolicy, UnavailableFolder
 from filedora.policy.folders import matches_approved, validate_folder
 from filedora.policy.paths import same_path
 from filedora.tools.baseline import keyword_search
 from filedora.tools.context import ToolContext, ToolLimits
 from filedora.tools.query import query_words
-from filedora.types import SearchResponse
+from filedora.types import AgentResult, SearchResponse, TraceEvent
 
 
 class FolderNotApproved(Exception):
@@ -31,12 +34,27 @@ class NoSearchWords(Exception):
     """The query has no words left once stop words are dropped."""
 
 
+class EmptyInput(Exception):
+    """The question or the model name is empty."""
+
+
+class NoModelSet(Exception):
+    """No model is configured, and none was given for this run."""
+
+
 @dataclass(frozen=True)
 class SearchResult:
     words: tuple[str, ...]
     response: SearchResponse
     unavailable: tuple[UnavailableFolder, ...]
     """Approved folders that could not be searched, and why."""
+
+
+@dataclass(frozen=True)
+class AskResult:
+    result: AgentResult
+    model: LocalModel
+    """The model that answered, as Ollama lists it."""
 
 
 @dataclass(frozen=True)
@@ -113,3 +131,68 @@ def search(
         response=keyword_search(ctx, words),
         unavailable=policy.unavailable,
     )
+
+
+def ask(
+    question: str,
+    config_file: Path | None = None,
+    *,
+    model: str | None = None,
+    clock: Clock | None = None,
+    on_trace: Callable[[TraceEvent], None] | None = None,
+) -> AskResult:
+    """Let the model answer ``question`` from the approved folders.
+
+    ``model`` replaces the configured model for this run only; it is never saved. Everything
+    that can be checked without the network (question, config, folders, model name, platform,
+    Ollama address) is checked before any request is sent.
+
+    Raises :class:`EmptyInput`, :class:`NoApprovedFolders`, :class:`NoModelSet`, a config
+    error, ``UnsupportedPlatformError``, or ``ModelError`` (including ``ModelRefused``) when
+    Ollama or the model cannot be used. Problems during the run are reported in the result.
+    """
+    question = question.strip()
+    if not question:
+        raise EmptyInput("the question is empty")
+    config = load_config(config_file)
+    if not config.folders:
+        raise NoApprovedFolders("no approved folders")
+    if model is not None and not model.strip():
+        raise EmptyInput("the model name is empty")
+    name = (model if model is not None else config.model.name).strip()
+    if not name:
+        raise NoModelSet("no model is set")
+    policy = FilePolicy(config.folders, monotonic=time.monotonic)
+    with OllamaClient(config.model.base_url) as client:
+        local = client.check_model(name)
+        client.model = local.name
+        result = run_agent(
+            question,
+            model=client,
+            policy=policy,
+            clock=clock or SystemClock(),
+            monotonic=time.monotonic,
+            on_trace=on_trace,
+        )
+    return AskResult(result=result, model=local)
+
+
+def set_model(name: str, config_file: Path | None = None) -> LocalModel:
+    """Check ``name`` with Ollama and save it as the model to use.
+
+    The config is changed only if the model passes the same checks ``ask`` makes. Raises
+    :class:`EmptyInput`, a config error, or ``ModelError`` (including ``ModelRefused``).
+    """
+    name = name.strip()
+    if not name:
+        raise EmptyInput("the model name is empty")
+    config = load_config(config_file)
+    with OllamaClient(config.model.base_url) as client:
+        local = client.check_model(name)
+    updated = Config(
+        schema_version=config.schema_version,
+        folders=config.folders,
+        model=config.model.model_copy(update={"name": local.name}),
+    )
+    save_config(updated, config_file)
+    return local
