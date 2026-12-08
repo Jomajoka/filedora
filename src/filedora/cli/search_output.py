@@ -18,6 +18,7 @@ from typing import Any
 from filedora.cli.sanitize import sanitize
 from filedora.engine.service import SearchResult
 from filedora.policy.access import SAFETY_SKIPS
+from filedora.tools.dates import DateQuery, DateRange
 from filedora.types import SearchHit
 
 JSON_SCHEMA_VERSION = 1
@@ -33,6 +34,7 @@ def to_json(result: SearchResult) -> str:
     data: dict[str, Any] = {
         "schema_version": JSON_SCHEMA_VERSION,
         "words": list(result.words),
+        "dates": _dates_json(result.dates),
         "hits": [hit_json(hit) for hit in response.hits],
         "incomplete": is_incomplete(result),
         "truncated": response.truncated,
@@ -47,14 +49,25 @@ def to_json(result: SearchResult) -> str:
 def to_text(result: SearchResult) -> list[str]:
     response = result.response
     words = ", ".join(sanitize(word) for word in result.words)
+    dates = result.dates.dates
     lines: list[str] = []
-    if response.hits:
-        count = len(response.hits)
-        lines.append(f"{count} file{'s' if count != 1 else ''} matched: {words}")
-    else:
+    count = len(response.hits)
+    # With dates, files that have none of the words may be listed by date alone.
+    by_date_only = count > 0 and all(not hit.matched_on for hit in response.hits)
+    if words and count and not by_date_only:
+        lines.append(f"{_files(count)} matched: {words}")
+    elif words:
         lines.append(f"No files matched: {words}")
+    if by_date_only:
+        lines.append(f"{_files(count)} modified in the dates")
+    elif not words:
+        lines.append("No files modified in the dates")
+    if dates is not None:
+        phrases = ", ".join(sanitize(phrase) for phrase in result.dates.phrases)
+        lines.append(f"Dates: {describe_dates(dates)} ({phrases})")
     for hit in response.hits:
-        lines.extend(hit_lines(hit))
+        outside = dates is not None and hit.file.modified_at.date() not in dates
+        lines.extend(hit_lines(hit, outside_dates=outside))
     unavailable = [
         f"folder not searched: {sanitize(folder.folder)} ({folder.reason})"
         for folder in result.unavailable
@@ -69,14 +82,14 @@ def to_text(result: SearchResult) -> list[str]:
     return lines
 
 
-def hit_lines(hit: SearchHit) -> list[str]:
+def hit_lines(hit: SearchHit, *, outside_dates: bool = False) -> list[str]:
     """One hit as text, after a blank line. Shared with ``filedora ask``."""
-    modified = hit.file.modified_at.strftime("%Y-%m-%d %H:%M")
-    lines = [
-        "",
-        sanitize(hit.file.path),
-        f"  modified {modified}, matched in {' and '.join(hit.matched_on)}",
-    ]
+    details = "modified " + hit.file.modified_at.strftime("%Y-%m-%d %H:%M")
+    if outside_dates:
+        details += " (outside the dates)"
+    if hit.matched_on:
+        details += f", matched in {' and '.join(hit.matched_on)}"
+    lines = ["", sanitize(hit.file.path), f"  {details}"]
     lines.extend(f"  {s.line_number}: {sanitize(s.text)}" for s in hit.snippets)
     return lines
 
@@ -92,6 +105,30 @@ def hit_json(hit: SearchHit) -> dict[str, Any]:
         "modified_at": hit.file.modified_at.isoformat(),
         "matched_on": list(hit.matched_on),
         "snippets": [{"line_number": s.line_number, "text": s.text} for s in hit.snippets],
+    }
+
+
+def describe_dates(dates: DateRange) -> str:
+    """Such as "2026-10-01 to 2026-10-31", "from 2026-06-01" or "up to 2024-12-31"."""
+    if dates.start is not None and dates.end is not None:
+        if dates.start == dates.end:
+            return dates.start.isoformat()
+        return f"{dates.start.isoformat()} to {dates.end.isoformat()}"
+    if dates.start is not None:
+        return f"from {dates.start.isoformat()}"
+    if dates.end is not None:
+        return f"up to {dates.end.isoformat()}"
+    return "any date"
+
+
+def _dates_json(query: DateQuery) -> dict[str, Any] | None:
+    if query.dates is None:
+        return None
+    start, end = query.dates.start, query.dates.end
+    return {
+        "from": start.isoformat() if start is not None else None,
+        "to": end.isoformat() if end is not None else None,
+        "phrases": list(query.phrases),
     }
 
 

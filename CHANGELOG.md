@@ -10,6 +10,11 @@ and are always listed.
 
 ### Added
 
+- `filedora search` understands dates such as "yesterday", "last week", "in march", "3 days
+  ago" and "since june", including small spelling mistakes ("yesterdy", "last weak"). Files
+  modified in those dates come first, others are marked "outside the dates", and the dates
+  understood are shown. A question with only dates ("yesterday") lists the files modified then.
+  The JSON output has a new `dates` field (`from`, `to`, `phrases`, or `null`).
 - PDF text is searched and read: `filedora search`, and the model's `search_text` and
   `read_file`, cover `.pdf` files as well as `.txt` and `.md`. PDFs are parsed with `pypdf` in a
   separate worker process that receives only the file's bytes, with limits of 20 MiB and 5 s per
@@ -65,6 +70,8 @@ and are always listed.
 
 - The time limit on each request to Ollama now covers the whole request. Before, it applied to
   each read, so a reply that kept arriving slowly could run far past the limit.
+- `filedora ask` no longer prints an empty "matched in" for a file found only by its name,
+  type or date filters.
 
 ### Security
 

@@ -20,6 +20,7 @@ from filedora.policy.folders import matches_approved, validate_folder
 from filedora.policy.paths import UnsupportedPlatformError, same_path
 from filedora.tools.baseline import keyword_search
 from filedora.tools.context import ToolContext, ToolLimits
+from filedora.tools.dates import DateQuery, parse_dates
 from filedora.tools.query import query_words
 from filedora.types import AgentResult, SearchResponse, TraceEvent
 
@@ -47,6 +48,8 @@ class NoModelSet(Exception):
 @dataclass(frozen=True)
 class SearchResult:
     words: tuple[str, ...]
+    dates: DateQuery
+    """The date phrases understood in the query, and their range (``dates.dates``)."""
     response: SearchResponse
     unavailable: tuple[UnavailableFolder, ...]
     """Approved folders that could not be searched, and why."""
@@ -137,11 +140,15 @@ def search(
 ) -> SearchResult:
     """Keyword search of the approved folders, with no model.
 
-    Raises :class:`NoApprovedFolders`, :class:`NoSearchWords`, a config error, or
-    ``UnsupportedPlatformError`` on systems where the file policy is not implemented.
+    Date phrases such as "last month" become a date range (see ``tools/dates.py``): files
+    modified in it come first. Raises :class:`NoApprovedFolders`, :class:`NoSearchWords`, a
+    config error, or ``UnsupportedPlatformError`` on systems where the file policy is not
+    implemented.
     """
-    words = query_words(query)
-    if not words:
+    clock = clock or SystemClock()
+    dates = parse_dates(query, clock.now().date())
+    words = query_words(dates.text)
+    if not words and dates.dates is None:
         raise NoSearchWords("the query has no search words (only common words like 'the')")
     config = load_config(config_file)
     if not config.folders:
@@ -149,13 +156,15 @@ def search(
     policy = FilePolicy(config.folders, monotonic=time.monotonic)
     with ToolContext(
         policy=policy,
-        clock=clock or SystemClock(),
+        clock=clock,
         limits=limits,
         deadline=time.monotonic() + RUN_TIMEOUT_SECONDS,
         monotonic=time.monotonic,
     ) as ctx:
-        response = keyword_search(ctx, words)
-    return SearchResult(words=tuple(words), response=response, unavailable=policy.unavailable)
+        response = keyword_search(ctx, words, dates.dates)
+    return SearchResult(
+        words=tuple(words), dates=dates, response=response, unavailable=policy.unavailable
+    )
 
 
 def ask(

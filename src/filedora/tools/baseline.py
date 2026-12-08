@@ -3,32 +3,43 @@
 The query is split into words with :func:`query_words` (stop words dropped). A file matches a
 word when the word appears, case-insensitively, in its name or (for ``.txt``, ``.md`` and ``.pdf``
 files) in its text. Files are ranked by how many distinct words they match, then newest first, then
-path. Dates in the query are not interpreted: that is the agent's job, and the evaluation
-measures the difference.
+path.
+
+``dates`` (from :func:`filedora.tools.dates.parse_dates`) puts files modified in that range
+first, without dropping the others. If no file has any of the words, the files modified in the
+range are listed instead, newest first: that is how a question like "what did I save yesterday"
+finds anything.
 """
 
 import os
 from collections import Counter
+from datetime import date
 
 from filedora.policy.access import FileEntry, FileSkipped
 from filedora.tools.context import ToolContext, extension_of
+from filedora.tools.dates import DateRange
 from filedora.tools.schemas import TEXT_EXTENSIONS
 from filedora.tools.snippets import Snippet, make_snippets
 from filedora.types import MatchedOn, SearchHit, SearchResponse
 
 
-def keyword_search(ctx: ToolContext, words: list[str]) -> SearchResponse:
-    """Rank the approved files by how many distinct ``words`` they contain."""
+def keyword_search(
+    ctx: ToolContext, words: list[str], dates: DateRange | None = None
+) -> SearchResponse:
+    """Rank the approved files by how many distinct ``words`` they contain, in ``dates`` first."""
     scan = ctx.scan()
     skipped = Counter(scan.skipped)
     timed_out = scan.timed_out
     lowered_words = [word.lower() for word in words]
 
     found: list[tuple[int, FileEntry, tuple[MatchedOn, ...], tuple[Snippet, ...]]] = []
+    in_dates: set[FileEntry] = set()
     for entry in scan.entries:
         if ctx.deadline is not None and ctx.monotonic() >= ctx.deadline:
             timed_out = True
             break
+        if dates is not None and _modified_day(ctx, entry) in dates:
+            in_dates.add(entry)
         name = entry.name.lower()
         in_name = {word for word in lowered_words if word in name}
         in_text: set[str] = set()
@@ -57,8 +68,21 @@ def keyword_search(ctx: ToolContext, words: list[str]) -> SearchResponse:
         found.append((len(matched), entry, matched_on, tuple(snippets)))
 
     found.sort(
-        key=lambda item: (-item[0], -item[1].modified_ns, os.path.normcase(str(item[1].path)))
+        key=lambda item: (
+            item[1] not in in_dates if dates is not None else False,
+            -item[0],
+            -item[1].modified_ns,
+            os.path.normcase(str(item[1].path)),
+        )
     )
+    if dates is not None and not found:
+        # No file has any of the words: list what was modified in the range instead.
+        found = [
+            (0, entry, (), ())
+            for entry in sorted(
+                in_dates, key=lambda e: (-e.modified_ns, os.path.normcase(str(e.path)))
+            )
+        ]
     limit = ctx.limits.max_results
     hits = tuple(
         SearchHit(file=ctx.record(entry), matched_on=matched_on, snippets=snippets)
@@ -69,3 +93,7 @@ def keyword_search(ctx: ToolContext, words: list[str]) -> SearchResponse:
         truncated=len(found) > limit or scan.truncated or timed_out,
         skipped_counts={reason.value: count for reason, count in sorted(skipped.items())},
     )
+
+
+def _modified_day(ctx: ToolContext, entry: FileEntry) -> date:
+    return ctx.clock.local_time(entry.modified_ns / 1_000_000_000).date()
