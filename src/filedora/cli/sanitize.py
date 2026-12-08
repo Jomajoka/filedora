@@ -7,10 +7,18 @@ from those sources goes through :func:`sanitize`.
 
 import re
 
-# C0 controls (includes ESC, newline and tab), DEL, C1 controls, and Unicode bidirectional
-# formatting characters that can reorder how text appears.
+# Replaced with a visible escape:
+# - C0 controls (includes ESC, newline and tab), DEL and C1 controls;
+# - the soft hyphen, zero-width and invisible format characters, and the byte order mark, which
+#   can hide or join text;
+# - line and paragraph separators, which some terminals show as a line break;
+# - Unicode bidirectional formatting characters, which can reorder how text appears;
+# - lone surrogates, which a file name with invalid bytes can contain and which cannot be
+#   printed to a UTF-8 terminal.
 # Written as escapes so no invisible character appears in the source.
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_UNSAFE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ud800-\udfff]"
+)
 
 
 def sanitize(text: str) -> str:

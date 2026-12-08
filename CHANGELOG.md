@@ -49,3 +49,9 @@ and are always listed.
 
 - FileDora now refuses to approve folders or search on operating systems other than Windows and
   Linux, including macOS, because its safety checks are not implemented there.
+
+### Fixed
+
+- Text shown on screen now also escapes invisible characters (zero-width characters, the soft
+  hyphen, the byte order mark), line and paragraph separators, and the stand-in characters Python
+  uses for file names with invalid bytes. Such a name could hide text or crash the output.

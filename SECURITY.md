@@ -38,7 +38,8 @@ code, not in the prompt:
   such as `127.0.0.1` (host names, even `localhost`, are refused), with redirects and proxies
   disabled. It refuses cloud models and runs only if it can establish that
   inference is local. It downloads no models and sends no telemetry.
-- **Safe output.** Terminal control characters are stripped from everything shown on screen.
+- **Safe output.** Terminal control characters, invisible characters and line separators are
+  shown as visible escapes in everything printed on screen.
   Questions, transcripts and file contents are not written to disk.
 
 For what each skip reason in search output means, see

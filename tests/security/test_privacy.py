@@ -44,6 +44,40 @@ def test_sanitize_removes_control_and_bidi_characters(unsafe: str) -> None:
     assert cleaned.endswith("after")
 
 
+INVISIBLE_OR_LINE_BREAKING = [
+    0x00AD,  # soft hyphen
+    0x200B,  # zero-width space
+    0x200C,  # zero-width non-joiner
+    0x200D,  # zero-width joiner
+    0x2028,  # line separator
+    0x2029,  # paragraph separator
+    0x2060,  # word joiner
+    0x2061,  # invisible function application
+    0x2062,  # invisible times
+    0x2063,  # invisible separator
+    0x2064,  # invisible plus
+    0xFEFF,  # zero-width no-break space (byte order mark)
+]
+LONE_SURROGATES = [0xD800, 0xDBFF, 0xDC00, 0xDC80, 0xDCFF, 0xDFFF]
+
+
+@pytest.mark.parametrize("code_point", INVISIBLE_OR_LINE_BREAKING + LONE_SURROGATES)
+def test_sanitize_escapes_invisible_line_breaking_and_surrogate_characters(
+    code_point: int,
+) -> None:
+    unsafe = chr(code_point)
+    cleaned = sanitize(f"before{unsafe}after")
+    assert unsafe not in cleaned
+    assert cleaned == "before" + chr(92) + f"u{code_point:04x}" + "after"
+
+
+def test_sanitized_text_always_encodes_as_utf8() -> None:
+    # A Linux file name with invalid bytes arrives as lone surrogates, which a strict UTF-8
+    # terminal cannot print. After sanitize, printing must never fail.
+    name = "notes" + chr(0xDCFF) + chr(0xD800) + ".txt"
+    sanitize(name).encode("utf-8")
+
+
 def test_sanitize_keeps_ordinary_text() -> None:
     text = "C:\\Users\\Ana\\Notes\\café résumé 日本語.md"
     assert sanitize(text) == text
