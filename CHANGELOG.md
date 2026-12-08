@@ -55,3 +55,6 @@ and are always listed.
 - Text shown on screen now also escapes invisible characters (zero-width characters, the soft
   hyphen, the byte order mark), line and paragraph separators, and the stand-in characters Python
   uses for file names with invalid bytes. Such a name could hide text or crash the output.
+- File and folder names that are not valid Unicode (invalid bytes on Linux, an unpaired surrogate
+  on Windows) are now skipped and counted as `invalid_name`. Before, one such name could crash
+  `search` or `ask`.

@@ -6,8 +6,8 @@ file names and contents as untrusted:
 - Approved folders are rechecked against the folder rules every time a policy is created, so a
   hand-edited config cannot widen access.
 - Walking never follows symbolic links, junctions or other reparse points, and skips hidden
-  files, denied names, files with more than one hard link and anything that is not a regular
-  file or folder.
+  files, denied names, names that are not valid Unicode, files with more than one hard link and
+  anything that is not a regular file or folder.
 - Reading rechecks the file immediately before opening it, opens it read-only, then confirms the
   opened file is the same regular file that was checked. The size limit is enforced while
   reading, not only from earlier metadata.
@@ -205,6 +205,7 @@ class FilePolicy:
                     continue
 
                 subfolders: list[tuple[str, ...]] = []
+                lstat = _lstat_in(dir_fd, directory)
                 try:
                     for name in names:
                         if examined >= max_entries:
@@ -214,7 +215,7 @@ class FilePolicy:
                             result.timed_out = True
                             return result
                         examined += 1
-                        outcome = _classify(directory / name, root, _lstat_in(dir_fd, directory))
+                        outcome = _classify(directory / name, root, lstat)
                         if isinstance(outcome, SkipReason):
                             result.skipped[outcome] += 1
                         elif isinstance(outcome, FileEntry):
@@ -359,6 +360,8 @@ def _classify(
         return SkipReason.OUTSIDE_ROOT
     if sys.platform == "win32" and (":" in name or is_windows_device_name(name)):
         return SkipReason.INVALID_NAME
+    if not _is_valid_unicode(name):
+        return SkipReason.INVALID_NAME
     if is_denied(name):
         return SkipReason.DENIED
     if name.startswith("."):
@@ -385,6 +388,19 @@ def _classify(
         device=st.st_dev,
         inode=st.st_ino,
     )
+
+
+def _is_valid_unicode(name: str) -> bool:
+    """False if the name holds a lone surrogate, so it cannot be printed or sent as UTF-8.
+
+    Python gives a Linux name with invalid UTF-8 bytes, or an NTFS name with an unpaired
+    surrogate, as a str containing lone surrogates.
+    """
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _open_checked(

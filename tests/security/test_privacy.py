@@ -124,6 +124,24 @@ def test_search_never_shows_skipped_or_outside_files(
         assert "id_rsa" not in stream
 
 
+@pytest.mark.parametrize("extra", [[], ["--json"]])
+def test_search_skips_file_names_that_are_not_valid_unicode(
+    approved_notes: Path, extra: list[str]
+) -> None:
+    # Before names like this were skipped, printing one crashed the search with a traceback.
+    (approved_notes / ("budget" + chr(0xDCFF) + ".md")).write_text(
+        f"budget {MARKER}", encoding="utf-8"
+    )
+    result = runner.invoke(app, ["search", "budget", *extra])
+    assert result.exit_code == 0, result.stderr
+    assert "budget.md" in result.stdout
+    for stream in (result.stdout, result.stderr):
+        assert MARKER not in stream
+        assert "udcff" not in stream.lower()
+    if extra:
+        assert json.loads(result.stdout)["skipped_counts"]["invalid_name"] == 1
+
+
 def test_search_writes_nothing_to_disk(approved_notes: Path, tmp_path: Path) -> None:
     def snapshot() -> dict[Path, bytes]:
         return {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}

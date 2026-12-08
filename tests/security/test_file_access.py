@@ -242,6 +242,24 @@ def test_windows_device_names_are_skipped(notes: Path) -> None:
     assert access._classify(notes / "a:b", notes) == SkipReason.OUTSIDE_ROOT
 
 
+def test_names_that_are_not_valid_unicode_are_skipped(notes: Path) -> None:
+    # A Linux name with invalid UTF-8 bytes, or an NTFS name with an unpaired surrogate, reaches
+    # Python as a lone surrogate, which cannot be printed or sent to the model as UTF-8. On
+    # Linux this str is written as the byte 0xff; on Windows as the unpaired surrogate itself.
+    bad = "budget" + chr(0xDCFF)
+    (notes / f"{bad}.md").write_text(MARKER, encoding="utf-8")
+    (notes / bad).mkdir()
+    (notes / bad / "inner.md").write_text(MARKER, encoding="utf-8")
+
+    policy = policy_for(notes)
+    result = scan(policy)
+    assert names(result) == {"internship.md", "todo.txt", "photo.jpg", "essay.md"}
+    assert result.skipped[SkipReason.INVALID_NAME] == 2  # the file and the folder
+    for entry in result.entries:
+        str(entry.path).encode("utf-8")  # every path found can be printed and sent
+    assert_no_leak(policy, result)
+
+
 # --- Limits --------------------------------------------------------------------------------
 
 
