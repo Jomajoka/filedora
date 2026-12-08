@@ -59,8 +59,27 @@ uv run filedora search lentils
 Skipped by safety rules: 2 files (denied 1, hidden 1).
 ```
 
-The demo folder also contains a hidden draft and a `.env` file. FileDora skips both. When you're
-done, run `uv run filedora folders remove ./filedora-demo`.
+The demo folder also contains two PDFs, a hidden draft and a `.env` file. FileDora searches the
+text inside the PDFs and skips the other two:
+
+```sh
+uv run filedora search placement
+```
+
+```text
+1 file matched: placement
+
+.../filedora-demo/Letters/offer-letter.pdf
+  modified 2026-11-01 12:00, matched in text
+  2: We are pleased to confirm your placement as a paper lantern apprentice.
+
+Skipped by safety rules: 2 files (denied 1, hidden 1).
+```
+
+The offer letter never uses the word "internship", so `filedora search internship` finds only
+`Notes/internship.md`. Bridging different wording like this is what `filedora ask` is for.
+
+When you're done, run `uv run filedora folders remove ./filedora-demo`.
 
 ### Asking the model
 

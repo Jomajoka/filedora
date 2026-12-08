@@ -31,7 +31,8 @@ and are always listed.
   runs on this computer (not a cloud model) and supports tool calling.
 - Generate an invented, dated sample folder with
   `uv run python scripts/make_demo_folder.py PATH [--today YYYY-MM-DD]`, printing the created
-  file count and next command on success.
+  file count and next command on success. It includes two text PDFs: an offer letter worded
+  differently from the internship note, and a ferry booking.
 - `filedora search QUERY [--json]`: keyword search of the approved folders, with no model. It
   ranks files by how many query words their name or text contains and shows matching lines. It
   says when a search was incomplete (a limit was reached, files could not be read, or a folder

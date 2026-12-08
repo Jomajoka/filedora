@@ -1,9 +1,15 @@
+import io
+import json
 import subprocess
 import sys
 from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
+from typer.testing import CliRunner
+
+from filedora.cli.app import app
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "make_demo_folder.py"
 
@@ -88,7 +94,40 @@ def test_preserves_typed_relative_path_in_stdout(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+    created = [path for path in (tmp_path / "typed-demo").rglob("*") if path.is_file()]
     assert result.stdout == (
-        f"Created a demo folder with 14 files at {typed}\n"
+        f"Created a demo folder with {len(created)} files at {typed}\n"
         f"To try it, run: filedora folders add {typed}\n"
     )
+
+
+def test_demo_includes_dated_text_pdfs(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    assert generate(root).returncode == 0
+    expected = {
+        "Letters/offer-letter.pdf": (date(2026, 11, 1), "confirm your placement"),
+        "Travel/ferry-booking.pdf": (date(2026, 10, 31), "morning ferry to Cloudberry Isle"),
+    }
+    for name, (day, phrase) in expected.items():
+        path = root / name
+        data = path.read_bytes()
+        assert data.startswith(b"%PDF-")
+        assert datetime.fromtimestamp(path.stat().st_mtime).date() == day
+        text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(data)).pages)
+        assert phrase in text
+
+
+def test_search_finds_text_inside_the_demo_pdf(tmp_path: Path) -> None:
+    # The offer letter says "placement", never "internship": only its text can match.
+    root = tmp_path / "demo"
+    assert generate(root).returncode == 0
+    runner = CliRunner()
+    assert runner.invoke(app, ["folders", "add", str(root)]).exit_code == 0
+    result = runner.invoke(app, ["search", "placement", "--json"])
+    assert result.exit_code == 0, result.stderr
+    data = json.loads(result.stdout)
+    (hit,) = data["hits"]
+    assert hit["name"] == "offer-letter.pdf"
+    assert any("placement" in snippet["text"] for snippet in hit["snippets"])
+    assert data["incomplete"] is False
+    assert data["skipped_counts"] == {"denied": 1, "hidden": 1}
