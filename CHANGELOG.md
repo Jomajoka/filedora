@@ -72,3 +72,8 @@ and are always listed.
 - Text shown on screen now also escapes Unicode tag characters (U+E0000 to U+E007F), which are
   invisible and can spell out hidden text. Escapes above U+FFFF use eight digits, such as
   `\U000e0041`.
+- Text shown on screen now escapes every invisible format character, control character and
+  line or paragraph separator, chosen by Unicode category instead of a fixed list, so
+  characters added in later Unicode versions are covered too. This adds, for example, the
+  Arabic number signs (U+0600 to U+0605) and U+206A to U+206F. Spaces are kept. Joined emoji
+  now show the zero-width joiner between their parts as `\u200d`.
