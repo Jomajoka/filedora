@@ -125,8 +125,18 @@ attempts, only IDs the model was shown, results from the engine's records, and t
 The 6-request limit counts the first call. Each step offers the model only its own tools.
 
 `filedora search` skips the model. It runs the keyword baseline (`tools/baseline.py`) through the
-same file policy, ranks files by how many distinct query words they contain, and doesn't interpret
-dates.
+same file policy and ranks files by how many distinct query words they contain.
+
+**Dates are worked out by code, not by a model.** `tools/dates.py` finds date phrases in the
+query ("yesterday", "last week", "in march", "3 days ago", "since june") and turns them into an
+exact date range from today's date, so the same words always mean the same dates. It is pure
+code: no files, no network. Spelling mistakes in date words are corrected from a fixed list of
+date words only, within one or two letters and with the same first letter, and only in a phrase
+with at least one correctly spelled word. Months, weekdays and years count only next to a word
+such as "in", "last" or a day number, because "may", "march" and "2025" are often ordinary words
+or parts of names. The date words leave the search words, except months and years, which often
+appear in file names. Files modified in the range come first and none is dropped; if no file has
+any of the words, the files modified in the range are listed instead.
 
 A search is reported as **incomplete** when it may have missed files: results over the limit, the
 scan or time limit, files that could not be read (too large, not text, changed, unreadable), or

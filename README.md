@@ -79,6 +79,14 @@ Skipped by safety rules: 2 files (denied 1, hidden 1).
 The offer letter never uses the word "internship", so `filedora search internship` finds only
 `Notes/internship.md`. Bridging different wording like this is what `filedora ask` is for.
 
+Searches understand dates such as `yesterday`, `last week`, `in march`, `3 days ago` or
+`since june`, counted from today's date, and forgive small spelling mistakes in them
+(`yesterdy`, `last weak`). Files modified in those dates come first, files outside them are
+marked, and the dates understood are shown, for example `Dates: 2026-10-01 to 2026-10-31 (last
+month)`. If no file has any of the other words, the files modified in those dates are listed.
+To try it, make a demo folder without `--today`, so its files are dated around today, then run
+`uv run filedora search packing this month`.
+
 When you're done, run `uv run filedora folders remove ./filedora-demo`.
 
 ### Asking the model
@@ -127,7 +135,7 @@ nothing failed (warnings are fine), 2 when the config, the model setting or a fo
 | `filedora folders add PATH` | Approve a folder for searching |
 | `filedora folders list [--json]` | Show approved folders |
 | `filedora folders remove PATH` | Revoke a folder |
-| `filedora search QUERY [--json]` | Plain keyword search of file names and of the text in `.txt`, `.md` and `.pdf` files, no model |
+| `filedora search QUERY [--json]` | Plain keyword search of file names and of the text in `.txt`, `.md` and `.pdf` files, with dates such as "last month" understood; no model |
 | `filedora model set NAME` | Choose the Ollama model (checked before it is saved) |
 | `filedora ask QUESTION [--json] [--verbose] [--model NAME]` | Ask the local model to find files |
 | `filedora doctor` | Check config, folders, Ollama and the model |
