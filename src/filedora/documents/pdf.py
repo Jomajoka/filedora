@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
@@ -74,6 +75,8 @@ class _Worker:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
+        # Safety net: kill the process if this object is dropped without stop().
+        weakref.finalize(self, _kill, self.process)
         self.replies: queue.Queue[bytes | None] = queue.Queue()
         stdout = self.process.stdout
         assert stdout is not None  # noqa: S101 - set by stdout=PIPE
@@ -110,6 +113,12 @@ class _Worker:
             if stream is not None:
                 with contextlib.suppress(OSError):
                     stream.close()
+
+
+def _kill(process: "subprocess.Popen[bytes]") -> None:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
 
 
 class PdfExtractor:

@@ -8,6 +8,10 @@ text of each file read through the policy (or why it was skipped). Later searche
 run reuse them instead of walking the folders and reading the files again. The text stays in
 memory only, up to ``ToolLimits.max_cached_text_bytes``, and goes when the run ends. Files added
 during a run are seen by the next run.
+
+PDF text comes from a PDF worker process (:mod:`filedora.documents.pdf`), started on the first
+PDF of the run. Whoever creates the context must close it, which stops the worker: use it as a
+context manager.
 """
 
 import os
@@ -16,8 +20,10 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import TracebackType
 
 from filedora.clock import Clock
+from filedora.documents.pdf import PdfExtractor, PdfLimits
 from filedora.policy.access import FileEntry, FilePolicy, FileSkipped, ScanResult, SkipReason
 from filedora.types import FileRecord
 
@@ -36,6 +42,8 @@ class ToolLimits:
     max_snippet_chars: int
     max_cached_text_bytes: int
     """Memory for the text kept per run; files past it are read again when needed."""
+    pdf: PdfLimits
+    """Limits for PDF files and the PDF worker (``max_file_bytes`` does not apply to PDFs)."""
 
 
 class FileRegistry:
@@ -75,6 +83,7 @@ class ToolContext:
     _scan: ScanResult | None = field(default=None, init=False, repr=False)
     _texts: dict[FileEntry, str | SkipReason] = field(default_factory=dict, init=False, repr=False)
     _cached_text_bytes: int = field(default=0, init=False, repr=False)
+    _pdf: PdfExtractor | None = field(default=None, init=False, repr=False)
 
     def scan(self) -> ScanResult:
         """The files in the approved folders. The first call scans; later calls reuse it.
@@ -91,9 +100,12 @@ class ToolContext:
         """The file's text, read through the policy at most once per run while it fits the cap.
 
         Raises :class:`FileSkipped` for files over the size limit and for files the policy
-        refuses. A refusal is kept, so the file is not tried again in this run.
+        refuses. A refusal is kept, so the file is not tried again in this run. PDF text comes
+        from the PDF worker, which receives only the bytes the policy read.
         """
-        if entry.size_bytes > self.limits.max_file_bytes:
+        is_pdf = extension_of(entry.path) == "pdf"
+        max_bytes = self.limits.pdf.max_pdf_bytes if is_pdf else self.limits.max_file_bytes
+        if entry.size_bytes > max_bytes:
             raise FileSkipped(SkipReason.TOO_LARGE)
         kept = self._texts.get(entry)
         if isinstance(kept, SkipReason):
@@ -101,7 +113,10 @@ class ToolContext:
         if kept is not None:
             return kept
         try:
-            text = self.policy.read_text(entry, max_bytes=self.limits.max_file_bytes)
+            if is_pdf:
+                text = self._pdf_text(entry)
+            else:
+                text = self.policy.read_text(entry, max_bytes=max_bytes)
         except FileSkipped as e:
             self._texts[entry] = e.reason
             raise
@@ -110,6 +125,29 @@ class ToolContext:
             self._texts[entry] = text
             self._cached_text_bytes += size
         return text
+
+    def _pdf_text(self, entry: FileEntry) -> str:
+        data = self.policy.read_bytes(entry, max_bytes=self.limits.pdf.max_pdf_bytes)
+        if self._pdf is None:
+            self._pdf = PdfExtractor(self.limits.pdf, monotonic=self.monotonic)
+        return self._pdf.extract(data)
+
+    def close(self) -> None:
+        """Stop the PDF worker, if one was started. Searches can still run, but not on PDFs."""
+        if self._pdf is not None:
+            self._pdf.close()
+            self._pdf = None
+
+    def __enter__(self) -> "ToolContext":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
     @property
     def cached_text_bytes(self) -> int:

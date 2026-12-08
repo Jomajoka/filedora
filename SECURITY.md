@@ -38,6 +38,12 @@ code, not in the prompt:
   such as `127.0.0.1` (host names, even `localhost`, are refused), with redirects and proxies
   disabled. It refuses cloud models and runs only if it can establish that
   inference is local. It downloads no models and sends no telemetry.
+- **PDFs are parsed in a separate process.** The file policy reads a PDF's bytes with the same
+  checks as any file, and only those bytes go to a worker process, which never gets a path and
+  opens no files. It runs in Python's isolated mode, and each PDF has limits: 20 MiB, 5 s, and
+  1 MiB of text, with 30 s for all PDFs in one question and 512 MiB of worker memory on Linux. A
+  PDF that breaks a limit, needs a password, has no text or cannot be parsed is skipped and
+  reported, and the next PDF still works.
 - **Safe output.** Terminal control characters, invisible format characters, surrogates and
   line or paragraph separators (Unicode categories Cc, Cf, Cs, Zl and Zp), and the tag
   characters, are shown as visible escapes in everything printed on screen.
@@ -57,5 +63,8 @@ For what each skip reason in search output means, see
 - The deny list of sensitive file names will not catch every secret. Don't approve folders that
   hold secrets.
 - Ollama is separate software that FileDora trusts.
+- PDFs are parsed by the `pypdf` library. A parser bug could still be triggered by a crafted PDF;
+  the worker process and its limits contain hangs, crashes and floods, but on Windows the
+  worker has no memory limit beyond pypdf's own decompression caps.
 - Text inside your files could still mislead the model about which results to pick
   (prompt injection). It cannot widen what FileDora can access, but it can affect the answer.

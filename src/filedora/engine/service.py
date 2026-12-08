@@ -147,18 +147,15 @@ def search(
     if not config.folders:
         raise NoApprovedFolders("no approved folders")
     policy = FilePolicy(config.folders, monotonic=time.monotonic)
-    ctx = ToolContext(
+    with ToolContext(
         policy=policy,
         clock=clock or SystemClock(),
         limits=limits,
         deadline=time.monotonic() + RUN_TIMEOUT_SECONDS,
         monotonic=time.monotonic,
-    )
-    return SearchResult(
-        words=tuple(words),
-        response=keyword_search(ctx, words),
-        unavailable=policy.unavailable,
-    )
+    ) as ctx:
+        response = keyword_search(ctx, words)
+    return SearchResult(words=tuple(words), response=response, unavailable=policy.unavailable)
 
 
 def ask(

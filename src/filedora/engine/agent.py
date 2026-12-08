@@ -79,7 +79,9 @@ def run_agent(
     ``monotonic`` times the run and its limits; give ``policy`` the same clock. ``on_trace``
     receives one content-free event per model request.
     """
-    return _Run(question, model, policy, clock, limits, tool_limits, monotonic, on_trace).run()
+    run = _Run(question, model, policy, clock, limits, tool_limits, monotonic, on_trace)
+    with run.ctx:  # Stops the PDF worker when the run ends, however it ends.
+        return run.run()
 
 
 class _Run:

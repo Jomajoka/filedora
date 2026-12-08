@@ -1,8 +1,8 @@
 """The keyword-search baseline behind ``filedora search``, with no model.
 
 The query is split into words with :func:`query_words` (stop words dropped). A file matches a
-word when the word appears, case-insensitively, in its name or (for ``.txt`` and ``.md`` files)
-in its text. Files are ranked by how many distinct words they match, then newest first, then
+word when the word appears, case-insensitively, in its name or (for ``.txt``, ``.md`` and ``.pdf``
+files) in its text. Files are ranked by how many distinct words they match, then newest first, then
 path. Dates in the query are not interpreted: that is the agent's job, and the evaluation
 measures the difference.
 """

@@ -40,7 +40,7 @@ Dashed boxes are **untrusted inputs**: the model's replies, file names and file 
 | `models/` | The `ModelClient` interface, a scripted fake for tests, and the Ollama adapter. **All network access lives here.** |
 | `tools/` | The tools the model can call, their argument schemas, and the keyword-search baseline. Each run's `ToolContext` holds the file policy, the clock, the limits and the map from file IDs to files; tools receive limits from it and never import `engine/`. |
 | `policy/` | Approved folders, access checks and the deny list. **All access to user files goes through here.** |
-| `documents/` | PDF text extraction. The file policy reads a PDF's bytes; `PdfExtractor` sends only those bytes to a separate worker process (`python -I -m filedora.documents.worker`), which never gets a path and opens no files. Time, size and memory limits stop a malformed or hostile PDF from hanging, flooding or crashing FileDora. (PDFs are not searched yet: this is the first of two steps.) |
+| `documents/` | PDF text extraction. The file policy reads a PDF's bytes; `PdfExtractor` sends only those bytes to a separate worker process (`python -I -m filedora.documents.worker`), which never gets a path and opens no files. Time, size and memory limits stop a malformed or hostile PDF from hanging, flooding or crashing FileDora. |
 | `config.py`, `types.py`, `clock.py` | Config loading, shared typed records, and an injectable clock so tests are repeatable. |
 
 Dependencies point inward: the CLI calls the engine, and the engine never imports the CLI. That
@@ -153,15 +153,19 @@ come directly from `SkipReason`.
 | `invalid_name` | On Windows, the name contains `:` or is a reserved device name. On any platform, the name is not valid Unicode (invalid bytes on Linux, an unpaired surrogate on Windows). | `Notes/CON.txt` | Windows device and alternate-stream names do not behave like ordinary files. A name that is not valid Unicode cannot be printed or sent to the model. |
 | `not_regular` | The item is neither a regular file nor a directory. | `Notes/import-pipe` | Devices, sockets and Linux FIFOs can block, stream unbounded data, or have side effects. |
 | `unreadable` | Metadata or contents could not be opened safely, including a permission error. | `Notes/private.txt` | FileDora does not bypass operating-system permissions or guess at partial data. |
-| `too_large` | The file is larger than the fixed 1 MiB limit, checked from its listed size and again while reading. | `Notes/export.txt` | Bounded reads prevent excessive memory use and oversized model input. |
-| `not_text` | The file contains a NUL byte or is not valid UTF-8 text. | `Notes/photo.bin` | FileDora v1 searches UTF-8 text only and does not interpret binary data. |
+| `too_large` | The file is larger than the fixed 1 MiB limit (20 MiB for PDFs), checked from its listed size and again while reading, or a PDF has more than 1 MiB of text. | `Notes/export.txt` | Bounded reads prevent excessive memory use and oversized model input. |
+| `not_text` | A `.txt` or `.md` file contains a NUL byte or is not valid UTF-8 text. | `Notes/photo.bin` | FileDora v1 searches UTF-8 text and PDF text only, and does not interpret other binary data. |
+| `encrypted` | A PDF needs a password, or uses encryption FileDora cannot open (AES). | `Bank/statement.pdf` | FileDora never asks for or guesses passwords. |
+| `no_text` | A PDF has no text, such as scanned pages. | `Scans/receipt.pdf` | Reading text from images (OCR) is not part of v1. |
+| `parse_failed` | A PDF could not be parsed: it is malformed, or the PDF worker failed. | `Downloads/broken.pdf` | A malformed file is skipped rather than guessed at. |
+| `time_limit` | A PDF took more than 5 s, or the question had already spent 30 s on PDFs. | `Reports/huge-scan.pdf` | Time limits stop one hostile or very complex PDF from stalling the search. |
 | `changed` | A file or parent folder moved, disappeared, or changed identity after it was checked. | `Notes/today.txt` | Revalidation prevents time-of-check/time-of-use swaps from redirecting a read. |
 | `outside_root` | A path or approved folder recorded during the search is not strictly inside a currently approved folder. This is a defensive check and should not appear in normal use; please report it if you see it. | `Notes/../other-notes.txt` | Approved-folder boundaries are enforced in code, even if an internal entry is malformed. |
 
 `hidden`, `denied`, `link`, `hard_link`, `invalid_name`, `not_regular` and `outside_root` are
 **safety skips** and appear on the "Skipped by safety rules" line. `unreadable`, `too_large`,
-`not_text` and `changed` mean a potentially searchable file was missed, so they make the search
-**incomplete**.
+`not_text`, `changed`, `encrypted`, `no_text`, `parse_failed` and `time_limit` mean a potentially
+searchable file was missed, so they make the search **incomplete**.
 
 A skipped folder counts once and nothing inside it is examined, so one hidden folder can account for
 many files. Each item gets one reason, and the first matching rule wins: for example, `.env` and

@@ -26,7 +26,8 @@ MAX_TERM_CHARS = 100
 MAX_EXTENSIONS = 10
 MAX_FINISH_IDS = 20
 """Most files ``finish`` may return: the same as the results per search."""
-TEXT_EXTENSIONS = frozenset({"txt", "md"})
+TEXT_EXTENSIONS = frozenset({"txt", "md", "pdf"})
+"""Files whose text is searched and read. PDF text comes from the PDF worker."""
 """The only file types whose contents are searched or read."""
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -116,7 +117,7 @@ class SearchTextArgs(_Filters):
     @model_validator(mode="after")
     def _text_extensions_only(self) -> "SearchTextArgs":
         if self.extensions and not set(self.extensions) <= TEXT_EXTENSIONS:
-            raise ValueError("search_text only searches .txt and .md files")
+            raise ValueError("search_text only searches .txt, .md and .pdf files")
         return self
 
 
@@ -172,10 +173,10 @@ _DESCRIPTIONS: Final[dict[ToolName, str]] = {
         "least one filter. Returns files, newest first."
     ),
     "search_text": (
-        "Find .txt and .md files whose text contains every term (literal, ignoring case). "
+        "Find .txt, .md and .pdf files whose text contains every term (literal, ignoring case). "
         "Returns files with matching lines, most matches first."
     ),
-    "read_file": "Read lines from a .txt or .md file, using its ID from a search result.",
+    "read_file": "Read lines from a .txt, .md or .pdf file, using its ID from a search result.",
     "finish": (
         "End the search. Give the IDs of the files that answer the question, best first, or "
         "an empty list if none do."
