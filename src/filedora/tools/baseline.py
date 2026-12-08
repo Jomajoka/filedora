@@ -10,7 +10,7 @@ measures the difference.
 import os
 from collections import Counter
 
-from filedora.policy.access import FileEntry, FileSkipped, SkipReason
+from filedora.policy.access import FileEntry, FileSkipped
 from filedora.tools.context import ToolContext, extension_of
 from filedora.tools.schemas import TEXT_EXTENSIONS
 from filedora.tools.snippets import Snippet, make_snippets
@@ -19,7 +19,7 @@ from filedora.types import MatchedOn, SearchHit, SearchResponse
 
 def keyword_search(ctx: ToolContext, words: list[str]) -> SearchResponse:
     """Rank the approved files by how many distinct ``words`` they contain."""
-    scan = ctx.policy.scan(max_entries=ctx.limits.max_entries, deadline=ctx.deadline)
+    scan = ctx.scan()
     skipped = Counter(scan.skipped)
     timed_out = scan.timed_out
     lowered_words = [word.lower() for word in words]
@@ -34,15 +34,12 @@ def keyword_search(ctx: ToolContext, words: list[str]) -> SearchResponse:
         in_text: set[str] = set()
         text = ""
         if extension_of(entry.path) in TEXT_EXTENSIONS:
-            if entry.size_bytes > ctx.limits.max_file_bytes:
-                skipped[SkipReason.TOO_LARGE] += 1
-            else:
-                try:
-                    text = ctx.policy.read_text(entry, max_bytes=ctx.limits.max_file_bytes)
-                except FileSkipped as e:
-                    skipped[e.reason] += 1
-                lowered = text.lower()
-                in_text = {word for word in lowered_words if word in lowered}
+            try:
+                text = ctx.read_text(entry)
+            except FileSkipped as e:
+                skipped[e.reason] += 1
+            lowered = text.lower()
+            in_text = {word for word in lowered_words if word in lowered}
         matched = in_name | in_text
         if not matched:
             continue

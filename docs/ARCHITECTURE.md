@@ -89,8 +89,16 @@ Every model request counts toward the 6, repairs included. Each request may take
 seconds in total, but never longer than the time left in the run. File IDs are valid for one run only.
 
 The result also reports whether any search was incomplete (`search_truncated`, `files_missed`,
-`folders_unavailable`) and the skip counts by reason. Each search rescans the folders, so each
-count is the largest seen in any one search rather than a total.
+`folders_unavailable`) and the skip counts by reason. Each count is the largest seen in any one
+search rather than a total.
+
+**One scan per run:** all searches in one run (one question, or one `filedora search`) share a
+single scan of the approved folders, made by the first search. The text of each file read
+through the policy, or the reason it was skipped, is kept in memory for the rest of the run, so
+later searches and `read_file` don't read the file again. The text is never written to disk, a
+trace or verbose output, is capped at 64 MiB per run (files past the cap are read again when
+needed) and is dropped when the run ends. Files added or changed during a run are seen by the
+next run.
 
 **Tracing:** the engine emits one event per model request, with the step number, the tool name,
 the number of arguments, a status and the duration. Events have no free text fields, so they can

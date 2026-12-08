@@ -19,7 +19,7 @@ from filedora.types import MatchedOn, SearchHit, SearchResponse
 
 def search_files(ctx: ToolContext, args: SearchFilesArgs) -> SearchResponse:
     """Files whose name contains every term and that pass the filters, newest first."""
-    scan = _scan(ctx)
+    scan = ctx.scan()
     terms = [term.lower() for term in args.name_terms or ()]
     found = [
         entry
@@ -37,7 +37,7 @@ def search_files(ctx: ToolContext, args: SearchFilesArgs) -> SearchResponse:
 
 def search_text(ctx: ToolContext, args: SearchTextArgs) -> SearchResponse:
     """Text files containing every term, with the most matches first."""
-    scan = _scan(ctx)
+    scan = ctx.scan()
     skipped = Counter(scan.skipped)
     terms = [term.lower() for term in args.terms]
     extensions = args.extensions or sorted(TEXT_EXTENSIONS)
@@ -50,11 +50,8 @@ def search_text(ctx: ToolContext, args: SearchTextArgs) -> SearchResponse:
         if ctx.deadline is not None and ctx.monotonic() >= ctx.deadline:
             timed_out = True
             break
-        if entry.size_bytes > ctx.limits.max_file_bytes:
-            skipped[SkipReason.TOO_LARGE] += 1
-            continue
         try:
-            text = ctx.policy.read_text(entry, max_bytes=ctx.limits.max_file_bytes)
+            text = ctx.read_text(entry)
         except FileSkipped as e:
             skipped[e.reason] += 1
             continue
@@ -80,10 +77,6 @@ def search_text(ctx: ToolContext, args: SearchTextArgs) -> SearchResponse:
         for _, entry, text in found[:limit]
     ]
     return _response(hits, scan, skipped, more_results=len(found) > limit or timed_out)
-
-
-def _scan(ctx: ToolContext) -> ScanResult:
-    return ctx.policy.scan(max_entries=ctx.limits.max_entries, deadline=ctx.deadline)
 
 
 def _passes_filters(

@@ -48,6 +48,10 @@ and are always listed.
 
 ### Changed
 
+- Searches for one question now share a single scan of the approved folders and read each file
+  at most once. The text is kept in memory only (up to 64 MiB) and dropped when the question
+  ends. Repeated searches in a question are much faster; files added during a question are
+  seen by the next question.
 - FileDora now refuses to approve folders or search on operating systems other than Windows and
   Linux, including macOS, because its safety checks are not implemented there.
 
