@@ -21,6 +21,8 @@ MODEL_REQUEST_TIMEOUT_SECONDS = 120
 MAX_TURNS = 6
 """Model requests per question, including repair attempts."""
 MAX_TOOL_CALLS_PER_TURN = 1
+MAX_CANDIDATES = 8
+"""Files the search flow shows the model to choose from (``engine/flow.py``)."""
 MAX_REPAIRS = 2
 """Invalid replies the model may correct, per question."""
 
