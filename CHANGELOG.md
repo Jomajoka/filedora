@@ -25,7 +25,8 @@ and are always listed.
 - `filedora model set NAME`: saves the model to use, only after Ollama confirms it is installed,
   runs on this computer (not a cloud model) and supports tool calling.
 - Generate an invented, dated sample folder with
-  `uv run python scripts/make_demo_folder.py PATH [--today YYYY-MM-DD]`.
+  `uv run python scripts/make_demo_folder.py PATH [--today YYYY-MM-DD]`, printing the created
+  file count and next command on success.
 - `filedora search QUERY [--json]`: keyword search of the approved folders, with no model. It
   ranks files by how many query words their name or text contains and shows matching lines. It
   says when a search was incomplete (a limit was reached, files could not be read, or a folder
