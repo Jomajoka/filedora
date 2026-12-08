@@ -86,7 +86,7 @@ no search in this run returned. Error messages never repeat the model's argument
 or finish), and a tool error such as reading an unknown file ID.
 
 Every model request counts toward the 6, repairs included. Each request may take up to 120
-seconds, but never longer than the time left in the run. File IDs are valid for one run only.
+seconds in total, but never longer than the time left in the run. File IDs are valid for one run only.
 
 The result also reports whether any search was incomplete (`search_truncated`, `files_missed`,
 `folders_unavailable`) and the skip counts by reason. Each search rescans the folders, so each

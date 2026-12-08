@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -224,6 +225,33 @@ def test_text_from_files_and_the_model_is_sanitized(
     for unsafe in ("\x1b", "\x07", "‮"):
         assert unsafe not in result.stdout
         assert unsafe not in result.stderr
+
+
+def raw_reply(message: dict[str, Any]) -> httpx.Response:
+    """A chat reply written with json.dumps, which escapes lone surrogates as a server could."""
+    body = {"model": DEFAULT_MODEL, "message": {"role": "assistant", **message}, "done": True}
+    return httpx.Response(200, content=json.dumps(body).encode("ascii"))
+
+
+def test_lone_surrogates_never_crash_ask(notes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Lone surrogates from the model, or in a question typed with invalid bytes on Linux,
+    # cannot be encoded as UTF-8. Before, the next request to Ollama crashed with a traceback.
+    lone = chr(0xDCFF)
+    fake = FakeOllama(
+        replies=[
+            raw_reply({**call("search_text", terms=[TERM]), "content": "thinking " + lone}),
+            raw_reply(call("finish", file_ids=["f1"], note="done " + lone)),
+        ]
+    ).install(monkeypatch)
+    result = runner.invoke(app, ["ask", QUESTION + lone])
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "household-budget.md" in result.stdout
+    chat_requests = [r for r in fake.requests if r.url.path == "/api/chat"]
+    assert len(chat_requests) == 2
+    for request in chat_requests:
+        request.content.decode("utf-8")  # valid UTF-8 on the wire
+    for stream in (result.stdout, result.stderr):
+        assert lone not in stream
 
 
 def test_error_messages_are_sanitized(notes: Path, monkeypatch: pytest.MonkeyPatch) -> None:

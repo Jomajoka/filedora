@@ -154,12 +154,43 @@ def test_no_model_is_refused_without_a_request() -> None:
     assert requests == []
 
 
+LONE = chr(0xDCFF)
+REPLACEMENT = chr(0xFFFD)
+
+
+def test_lone_surrogates_are_never_sent() -> None:
+    # On Linux, a question typed with invalid bytes reaches Python with lone surrogates, which
+    # cannot be encoded as UTF-8. They are sent as U+FFFD instead of stopping the request.
+    client, requests = recording(httpx.Response(200, json=reply({"content": "ok"})))
+    conversation = (*CONVERSATION, Message(role="user", content="where is " + LONE))
+    client.chat(conversation, TOOL_SPECS, timeout=30)
+    requests[0].content.decode("utf-8")
+    assert sent(requests[0])["messages"][-1]["content"] == "where is " + REPLACEMENT
+
+
 # --- The reply --------------------------------------------------------------------------------
 
 
 def chat_reply(message: dict[str, Any]) -> Any:
     client, _ = recording(httpx.Response(200, json=reply(message)))
     return client.chat(CONVERSATION, TOOL_SPECS, timeout=30)
+
+
+def test_lone_surrogates_in_a_chat_reply_are_replaced() -> None:
+    message = {
+        "content": "thinking " + LONE,
+        "tool_calls": [
+            {"function": {"name": "search_text", "arguments": {"terms": ["x" + LONE], LONE: 1}}}
+        ],
+    }
+    # json.dumps escapes the lone surrogates, as a server could.
+    body = json.dumps(reply(message)).encode("ascii")
+    client, _ = recording(httpx.Response(200, content=body))
+    result = client.chat(CONVERSATION, TOOL_SPECS, timeout=30)
+    assert result.content == "thinking " + REPLACEMENT
+    assert result.tool_calls == (
+        ToolCall(name="search_text", arguments={"terms": ["x" + REPLACEMENT], REPLACEMENT: 1}),
+    )
 
 
 def test_tool_call_reply() -> None:

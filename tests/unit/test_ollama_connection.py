@@ -1,7 +1,7 @@
 """The Ollama connection: replies, errors, timeouts and size limits, with mocked HTTP."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -103,6 +103,88 @@ def test_timeout_is_passed_to_the_request() -> None:
 
     client_for(handler).version(timeout=2.5)
     assert set(seen[0].values()) == {2.5}
+
+
+# --- Total time of a request --------------------------------------------------------------------
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class SlowStream(httpx.SyncByteStream):
+    """A reply body whose chunks each take ``step`` seconds on ``clock`` to arrive."""
+
+    def __init__(self, chunks: list[bytes], clock: FakeClock, step: float) -> None:
+        self.chunks, self.clock, self.step = chunks, clock, step
+
+    def __iter__(self) -> Iterator[bytes]:
+        for chunk in self.chunks:
+            self.clock.now += self.step
+            yield chunk
+
+
+def slow_client(
+    clock: FakeClock, chunks: list[bytes], *, step: float, header_delay: float = 0.0
+) -> OllamaClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        clock.now += header_delay
+        return httpx.Response(200, stream=SlowStream(chunks, clock, step))
+
+    return OllamaClient(
+        "http://127.0.0.1:11434", transport=httpx.MockTransport(handler), monotonic=clock
+    )
+
+
+VERSION_CHUNKS = [b'{"version":', b' "1"', b" ", b" ", b"}"]
+
+
+def test_a_reply_that_trickles_in_past_the_timeout_times_out() -> None:
+    # Each chunk arrives well within the timeout, but together they take 5 s against 2.5 s.
+    clock = FakeClock()
+    with pytest.raises(ModelTimeout):
+        slow_client(clock, VERSION_CHUNKS, step=1.0).version(timeout=2.5)
+    assert clock.now <= 100.0 + 2.5 + 1.0  # stopped at the first chunk after the deadline
+
+
+def test_a_slow_reply_within_the_timeout_is_read() -> None:
+    assert slow_client(FakeClock(), VERSION_CHUNKS, step=0.4).version(timeout=2.5) == "1"
+
+
+def test_headers_that_arrive_after_the_timeout_time_out() -> None:
+    client = slow_client(FakeClock(), VERSION_CHUNKS, step=0.0, header_delay=3.0)
+    with pytest.raises(ModelTimeout):
+        client.version(timeout=2.5)
+
+
+# --- Lone surrogates in replies ---------------------------------------------------------------
+
+LONE = chr(0xDCFF)
+REPLACEMENT = chr(0xFFFD)
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        json.dumps(LONE)[1:-1].encode("ascii"),  # the JSON escape for U+DCFF
+        LONE.encode("utf-8", "surrogatepass"),  # raw surrogate bytes, which json.loads accepts
+    ],
+)
+def test_lone_surrogates_in_replies_are_replaced(encoded: bytes) -> None:
+    body = b'{"version": "0.1' + encoded + b'"}'
+    version = replying(httpx.Response(200, content=body)).version()
+    assert version == "0.1" + REPLACEMENT
+    version.encode("utf-8")
+
+
+def test_surrogate_pairs_in_replies_are_kept() -> None:
+    emoji = chr(0x1F600)
+    body = json.dumps({"version": emoji}).encode("ascii")  # sent as an escaped surrogate pair
+    assert replying(httpx.Response(200, content=body)).version() == emoji
 
 
 # --- check_model ------------------------------------------------------------------------------

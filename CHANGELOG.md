@@ -50,6 +50,11 @@ and are always listed.
 - FileDora now refuses to approve folders or search on operating systems other than Windows and
   Linux, including macOS, because its safety checks are not implemented there.
 
+### Fixed
+
+- The time limit on each request to Ollama now covers the whole request. Before, it applied to
+  each read, so a reply that kept arriving slowly could run far past the limit.
+
 ### Security
 
 - Text shown on screen now also escapes invisible characters (zero-width characters, the soft
@@ -58,3 +63,6 @@ and are always listed.
 - File and folder names that are not valid Unicode (invalid bytes on Linux, an unpaired surrogate
   on Windows) are now skipped and counted as `invalid_name`. Before, one such name could crash
   `search` or `ask`.
+- Text that cannot be encoded as UTF-8 (lone surrogates) in Ollama's replies, or in a question
+  typed with invalid bytes on Linux, is replaced with U+FFFD before it is used or sent. Before,
+  it crashed `ask`.

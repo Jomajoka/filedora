@@ -8,6 +8,11 @@ This is the only module that opens network connections. The rules:
 - Redirects are never followed, and proxy settings from the environment are ignored
   (``trust_env=False``), so a request can only go to that address.
 - Replies are read up to :data:`MAX_RESPONSE_BYTES` and must be JSON objects.
+- ``timeout`` limits the whole request, not only each read: a reply that keeps trickling in
+  stops at the first chunk after the deadline. (httpx's own timeout applies to each read.)
+- Lone surrogates, which cannot be encoded as UTF-8, are replaced with U+FFFD in every reply and
+  in every request body, so text from the model or a question typed with invalid bytes can
+  never crash a request or the output.
 - A model is used only if Ollama lists it as installed, nothing marks it as remote (Ollama's
   cloud models carry ``remote_host`` or ``remote_model``), and it reports tool calling.
 
@@ -21,7 +26,9 @@ Any ``thinking`` text in the reply is dropped.
 
 import ipaddress
 import json
-from collections.abc import Sequence
+import re
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
@@ -44,6 +51,7 @@ METADATA_TIMEOUT_SECONDS = 10.0
 DEFAULT_CONTEXT_TOKENS = 16384
 """Room for the prompt, the tool schemas and up to six turns of tool results. Ollama's own
 default is smaller, and a conversation that overflows it is silently cut. Chosen in milestone 3c."""
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _LOOPBACK_HINT = "Use a loopback address with a port, such as http://127.0.0.1:11434."
 
 
@@ -94,7 +102,8 @@ class OllamaClient:
     """A connection to Ollama at a checked loopback address.
 
     ``model`` is the model ``chat`` uses; check it first with :meth:`check_model`.
-    ``transport`` is for tests only: it replaces the network with a mock.
+    ``transport`` and ``monotonic`` are for tests only: they replace the network with a mock
+    and the clock used for the total time of a request.
     """
 
     def __init__(
@@ -104,9 +113,11 @@ class OllamaClient:
         model: str = "",
         context_tokens: int = DEFAULT_CONTEXT_TOKENS,
         transport: httpx.BaseTransport | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = parse_base_url(base_url)
         self.model = model
+        self._monotonic = monotonic
         self._options = {"temperature": 0, "num_ctx": context_tokens}
         self._http = httpx.Client(
             base_url=self.base_url,
@@ -211,9 +222,15 @@ class OllamaClient:
     def _request(
         self, method: str, path: str, *, timeout: float, body: object = None
     ) -> dict[str, Any]:
-        """Send one request and return its JSON object reply."""
+        """Send one request and return its JSON object reply.
+
+        ``timeout`` limits the whole request: httpx applies it to each read, and the deadline is
+        checked again after every chunk of the reply.
+        """
+        deadline = self._monotonic() + timeout
+        sent = _replace_lone_surrogates(body)
         try:
-            with self._http.stream(method, path, json=body, timeout=timeout) as response:
+            with self._http.stream(method, path, json=sent, timeout=timeout) as response:
                 if response.status_code != 200:
                     raise ModelError(f"Ollama answered with HTTP status {response.status_code}.")
                 content = bytearray()
@@ -221,17 +238,22 @@ class OllamaClient:
                     content += chunk
                     if len(content) > MAX_RESPONSE_BYTES:
                         raise ModelError("Ollama's reply was too large.")
+                    self._check_deadline(deadline)
         except httpx.TimeoutException:
-            raise ModelTimeout("Ollama did not answer in time.") from None
+            raise _timeout() from None
         except httpx.HTTPError:
             raise ModelError(f"Could not reach Ollama at {self.base_url}. Is it running?") from None
         try:
-            data = json.loads(content)
+            data = _replace_lone_surrogates(json.loads(content))
         except (ValueError, RecursionError):
             raise _unreadable() from None
         if not isinstance(data, dict):
             raise _unreadable()
         return data
+
+    def _check_deadline(self, deadline: float) -> None:
+        if self._monotonic() > deadline:
+            raise _timeout()
 
 
 def _message(message: Message) -> dict[str, Any]:
@@ -285,6 +307,25 @@ def _cloud(name: str) -> ModelRefused:
         f"The model {name} runs on a remote server (an Ollama cloud model). "
         "FileDora only uses models that run on this computer."
     )
+
+
+def _replace_lone_surrogates(value: Any) -> Any:
+    """``value`` with every lone surrogate in its strings, keys included, replaced by U+FFFD.
+
+    JSON can carry them (an escape such as ``\\udcff``), and so can a question typed with
+    invalid bytes on Linux. They cannot be encoded as UTF-8.
+    """
+    if isinstance(value, str):
+        return _LONE_SURROGATE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {_replace_lone_surrogates(k): _replace_lone_surrogates(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_replace_lone_surrogates(item) for item in value]
+    return value
+
+
+def _timeout() -> ModelTimeout:
+    return ModelTimeout("Ollama did not answer in time.")
 
 
 def _unreadable() -> ModelError:
