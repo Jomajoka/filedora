@@ -39,8 +39,9 @@ and the trace holds no text.
 - **Tool calls, for now.** The model answers both steps through tool calls, as every model
   FileDora accepts must support them. Models without tool calling could later answer in Ollama's
   JSON format instead.
-- **The agent loop stays** as an option (`--flow agent`), for comparison and for questions the
-  flow cannot answer.
+- **The agent loop is not offered as an option.** It needs more model requests than the flow, so
+  it is slower still. Its code stays for now; whether to remove it is decided after the model
+  trials.
 - **One retry.** Without `search_again`, a poor first guess at wording gets no second chance.
 
 ## Consequences
@@ -50,9 +51,9 @@ and the trace holds no text.
   model takes to load.
 - The model's job is narrower (suggest words, then choose), which suits small local models.
 - The model can no longer read more of a file than the candidates' snippets before choosing.
-  Whether that costs accuracy is measured in the model trials, which compare both flows.
+  Whether that costs accuracy is measured in the model trials.
 - Only the top 8 candidates of the keyword ranking reach the model; a file that matches none of
   the words, or ranks lower, cannot be chosen unless `search_again` finds it.
-- Two flows to maintain until the trials show whether the agent loop is still needed.
+- The agent loop's code is kept but unused until the trials show whether it is still needed.
 - Not done yet: skipping the wait for the model's words when the keyword search already found a
   strong match. The trials will show whether it is worth it.
