@@ -82,6 +82,14 @@ class SkipReason(StrEnum):
     """Binary content or invalid UTF-8."""
     CHANGED = "changed"
     """The file or a folder above it changed, moved or disappeared after it was checked."""
+    ENCRYPTED = "encrypted"
+    """A PDF that needs a password, or a kind of encryption FileDora cannot open."""
+    NO_TEXT = "no_text"
+    """A PDF with no text, such as scanned pages."""
+    PARSE_FAILED = "parse_failed"
+    """A PDF that could not be read: malformed, or the PDF worker failed."""
+    TIME_LIMIT = "time_limit"
+    """A PDF that took too long, or the question's time for PDFs ran out."""
     OUTSIDE_ROOT = "outside_root"
 
 
@@ -235,6 +243,14 @@ class FilePolicy:
         The file must still be the regular file that was checked during the scan. Content
         larger than ``max_bytes``, binary content and invalid UTF-8 are refused.
         """
+        return _decode(self.read_bytes(entry, max_bytes=max_bytes))
+
+    def read_bytes(self, entry: FileEntry, *, max_bytes: int) -> bytes:
+        """Return the file's content undecoded (for PDFs), or raise :class:`FileSkipped`.
+
+        Applies every check of :meth:`read_text`: the file must still be the regular file that
+        was checked during the scan, and content larger than ``max_bytes`` is refused.
+        """
         self._check_location(entry)
         relative = entry.path.parts[len(entry.root.parts) :]
         folder_parts, name = relative[:-1], relative[-1]
@@ -256,10 +272,9 @@ class FilePolicy:
             )
         try:
             _check_identity(os.fstat(fd), entry)
-            data = _read_limited(fd, max_bytes)
+            return _read_limited(fd, max_bytes)
         finally:
             os.close(fd)
-        return _decode(data)
 
     def _check_location(self, entry: FileEntry) -> None:
         path = entry.path
