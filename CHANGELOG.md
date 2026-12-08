@@ -10,6 +10,11 @@ and are always listed.
 
 ### Added
 
+- PDF text is searched and read: `filedora search`, and the model's `search_text` and
+  `read_file`, cover `.pdf` files as well as `.txt` and `.md`. PDFs are parsed with `pypdf` in a
+  separate worker process that receives only the file's bytes, with limits of 20 MiB and 5 s per
+  PDF, 1 MiB of text, and 30 s for all PDFs in a question. Skipped PDFs are reported as
+  `encrypted`, `no_text` (such as scanned pages), `parse_failed`, `time_limit` or `too_large`.
 - `filedora doctor`: checks the config, each approved folder, Ollama, the model and Ollama's
   cloud setting, and prints one line per check (`ok`, `warn`, `fail` or `skip`). It changes
   nothing, opens no file in the folders and sends Ollama no question. Exit codes: 0 nothing

@@ -1,8 +1,8 @@
 """``read_file``: read part of a text file found earlier in this run.
 
-Files are read by ID only, so the model can never name a path to open. Only ``.txt`` and ``.md``
-files are read, through the file policy, and the text returned is bounded by line and character
-limits.
+Files are read by ID only, so the model can never name a path to open. Only ``.txt``, ``.md`` and
+``.pdf`` files are read, through the file policy (PDF text comes from the PDF worker), and the
+text returned is bounded by line and character limits.
 """
 
 from filedora.policy.access import FileSkipped
@@ -21,7 +21,7 @@ def read_file(ctx: ToolContext, args: ReadFileArgs) -> ReadResponse | ToolError:
     if extension_of(entry.path) not in TEXT_EXTENSIONS:
         return ToolError(
             code="not_text_file",
-            message=f"File {args.file_id} is not a .txt or .md file, so it cannot be read.",
+            message=f"File {args.file_id} is not a .txt, .md or .pdf file, so it cannot be read.",
         )
     try:
         text = ctx.read_text(entry)

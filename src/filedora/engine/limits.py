@@ -35,17 +35,6 @@ class AgentLimits:
 
 AGENT_LIMITS = AgentLimits()
 
-TOOL_LIMITS = ToolLimits(
-    max_results=MAX_RESULTS,
-    max_entries=MAX_ENTRIES_EXAMINED,
-    max_file_bytes=MAX_FILE_BYTES,
-    max_read_lines=MAX_READ_LINES,
-    max_read_chars=MAX_READ_CHARS,
-    max_snippets=MAX_SNIPPETS,
-    max_snippet_chars=MAX_SNIPPET_CHARS,
-    max_cached_text_bytes=MAX_CACHED_TEXT_BYTES,
-)
-
 PDF_LIMITS = PdfLimits(
     max_pdf_bytes=20 * 1024 * 1024,
     seconds_per_file=5.0,
@@ -55,3 +44,15 @@ PDF_LIMITS = PdfLimits(
     seconds_to_start=10.0,
 )
 """PDF extraction (see ``documents/pdf.py``). The worker memory limit applies on Linux only."""
+
+TOOL_LIMITS = ToolLimits(
+    max_results=MAX_RESULTS,
+    max_entries=MAX_ENTRIES_EXAMINED,
+    max_file_bytes=MAX_FILE_BYTES,
+    max_read_lines=MAX_READ_LINES,
+    max_read_chars=MAX_READ_CHARS,
+    max_snippets=MAX_SNIPPETS,
+    max_snippet_chars=MAX_SNIPPET_CHARS,
+    max_cached_text_bytes=MAX_CACHED_TEXT_BYTES,
+    pdf=PDF_LIMITS,
+)

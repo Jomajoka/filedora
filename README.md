@@ -108,14 +108,14 @@ nothing failed (warnings are fine), 2 when the config, the model setting or a fo
 | `filedora folders add PATH` | Approve a folder for searching |
 | `filedora folders list [--json]` | Show approved folders |
 | `filedora folders remove PATH` | Revoke a folder |
-| `filedora search QUERY [--json]` | Plain keyword search, no model |
+| `filedora search QUERY [--json]` | Plain keyword search of file names and of the text in `.txt`, `.md` and `.pdf` files, no model |
 | `filedora model set NAME` | Choose the Ollama model (checked before it is saved) |
 | `filedora ask QUESTION [--json] [--verbose] [--model NAME]` | Ask the local model to find files |
 | `filedora doctor` | Check config, folders, Ollama and the model |
 
 ## What v1 will not do
 
-PDF, Word or OCR; semantic search or a persistent index; follow-up questions; changing or opening
+Word documents, or scanned PDFs (OCR: only PDFs with real text are searched); semantic search or a persistent index; follow-up questions; changing or opening
 files; cloud models; plugins; a graphical app. See [SECURITY.md](SECURITY.md) for known limits.
 
 ## Evaluation
