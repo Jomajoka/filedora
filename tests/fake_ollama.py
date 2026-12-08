@@ -1,8 +1,9 @@
 """A fake Ollama server for CLI and service tests. It never touches the network.
 
-It answers ``/api/tags``, ``/api/show`` and ``/api/chat`` through ``httpx.MockTransport`` and
-records every request. :meth:`FakeOllama.install` makes the engine's ``OllamaClient`` use it, so
-the real client code (address checks, local-only checks, reply parsing) still runs.
+It answers ``/api/version``, ``/api/status``, ``/api/tags``, ``/api/show`` and ``/api/chat``
+through ``httpx.MockTransport`` and records every request. :meth:`FakeOllama.install` makes the
+engine's ``OllamaClient`` use it, so the real client code (address checks, local-only checks,
+reply parsing) still runs.
 
 Chat replies are given in order. Each is a message dict (see :func:`call`), an
 ``httpx.Response`` to send as is, or an exception for the transport to raise.
@@ -23,6 +24,9 @@ from filedora.models.ollama import OllamaClient
 DEFAULT_MODEL = "example:8b"
 
 ChatReply = dict[str, Any] | httpx.Response | Exception
+
+CLOUD_OFF: dict[str, Any] = {"cloud": {"disabled": True, "source": "env"}}
+CLOUD_ON: dict[str, Any] = {"cloud": {"disabled": False, "source": "none"}}
 
 
 def call(name: str, **arguments: Any) -> dict[str, Any]:
@@ -54,6 +58,10 @@ class FakeOllama:
     models: list[dict[str, Any]] = field(default_factory=lambda: [installed()])
     replies: list[ChatReply] = field(default_factory=list)
     unreachable: bool = False
+    version: str | Exception = "0.40.21"
+    """The ``/api/version`` reply, or an exception for the transport to raise."""
+    status: dict[str, Any] | httpx.Response = field(default_factory=lambda: dict(CLOUD_OFF))
+    """The ``/api/status`` reply: a JSON body, or an ``httpx.Response`` to send as is."""
     requests: list[httpx.Request] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -74,7 +82,13 @@ class FakeOllama:
         if self.unreachable:
             raise httpx.ConnectError("connection refused", request=request)
         if request.url.path == "/api/version":
-            return httpx.Response(200, json={"version": "0.40.21"})
+            if isinstance(self.version, Exception):
+                raise self.version
+            return httpx.Response(200, json={"version": self.version})
+        if request.url.path == "/api/status":
+            if isinstance(self.status, httpx.Response):
+                return self.status
+            return httpx.Response(200, json=self.status)
         if request.url.path == "/api/tags":
             tags = [{k: v for k, v in m.items() if k != "capabilities"} for m in self.models]
             return httpx.Response(200, json={"models": tags})

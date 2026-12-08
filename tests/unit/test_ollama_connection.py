@@ -196,3 +196,53 @@ def test_unreadable_show_replies_are_model_errors(show: object) -> None:
     with pytest.raises(ModelError) as caught:
         client.check_model("example:8b")
     assert not isinstance(caught.value, ModelRefused)
+
+
+# --- cloud_disabled ---------------------------------------------------------------------------
+# Ollama's /api/status is undocumented. Its reply, from api/types.go:
+# {"cloud": {"disabled": bool, "source": str}}. Anything else means "unknown" (None).
+
+
+def test_cloud_disabled_reads_the_status_endpoint() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"cloud": {"disabled": True, "source": "env"}})
+
+    assert client_for(handler).cloud_disabled() is True
+    assert [(r.method, r.url.path) for r in requests] == [("GET", "/api/status")]
+    assert requests[0].content == b""
+
+
+def test_cloud_enabled() -> None:
+    reply = {"cloud": {"disabled": False, "source": "none"}}
+    assert replying(httpx.Response(200, json=reply)).cloud_disabled() is False
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"cloud": None},
+        {"cloud": "off"},
+        {"cloud": {}},
+        {"cloud": {"disabled": "true"}},
+        {"cloud": {"disabled": 1}},
+        {"cloud": {"disabled": None}},
+    ],
+)
+def test_unexpected_status_replies_mean_unknown(body: dict[str, Any]) -> None:
+    assert replying(httpx.Response(200, json=body)).cloud_disabled() is None
+
+
+def test_status_errors_are_model_errors_without_the_servers_text() -> None:
+    response = httpx.Response(404, text=f"404 page not found {MARKER}")
+    with pytest.raises(ModelError) as caught:
+        replying(response).cloud_disabled()
+    assert MARKER not in str(caught.value)
+
+
+def test_status_unreadable_reply_is_a_model_error() -> None:
+    with pytest.raises(ModelError):
+        replying(httpx.Response(200, content=b"not json")).cloud_disabled()
