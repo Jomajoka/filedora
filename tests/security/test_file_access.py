@@ -507,3 +507,43 @@ def test_prefix_sibling_entry_is_refused(notes: Path) -> None:
     with pytest.raises(FileSkipped) as info:
         policy.read_text(forged(sibling, notes), max_bytes=MAX_BYTES)
     assert info.value.reason == SkipReason.OUTSIDE_ROOT
+
+
+# --- Reading bytes (for PDFs) ----------------------------------------------------------------
+# read_bytes applies the same checks as read_text, which is built on it, but returns the raw
+# bytes undecoded. The PDF worker only ever receives these bytes, never a path.
+
+
+def test_read_bytes_returns_raw_content(notes: Path) -> None:
+    (notes / "report.pdf").write_bytes(b"%PDF-1.4\x00\xff binary")
+    policy = policy_for(notes)
+    entry = entry_named(scan(policy), "report.pdf")
+    assert policy.read_bytes(entry, max_bytes=MAX_BYTES) == b"%PDF-1.4\x00\xff binary"
+
+
+def test_read_bytes_size_limit_is_exact(notes: Path) -> None:
+    (notes / "sized.pdf").write_bytes(b"x" * 100)
+    policy = policy_for(notes)
+    entry = entry_named(scan(policy), "sized.pdf")
+    assert policy.read_bytes(entry, max_bytes=100) == b"x" * 100
+    with pytest.raises(FileSkipped) as info:
+        policy.read_bytes(entry, max_bytes=99)
+    assert info.value.reason == SkipReason.TOO_LARGE
+
+
+def test_read_bytes_refuses_a_file_replaced_after_scan(notes: Path) -> None:
+    (notes / "report.pdf").write_bytes(b"%PDF original")
+    policy = policy_for(notes)
+    entry = entry_named(scan(policy), "report.pdf")
+    (notes / "new.tmp").write_text(MARKER, encoding="utf-8")
+    os.replace(notes / "new.tmp", notes / "report.pdf")
+    with pytest.raises(FileSkipped) as info:
+        policy.read_bytes(entry, max_bytes=MAX_BYTES)
+    assert info.value.reason == SkipReason.CHANGED
+
+
+def test_read_bytes_refuses_an_entry_outside_root(notes: Path, forbidden: Path) -> None:
+    policy = policy_for(notes)
+    with pytest.raises(FileSkipped) as info:
+        policy.read_bytes(forged(forbidden / "secret.txt", notes), max_bytes=MAX_BYTES)
+    assert info.value.reason == SkipReason.OUTSIDE_ROOT

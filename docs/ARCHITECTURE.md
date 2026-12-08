@@ -40,6 +40,7 @@ Dashed boxes are **untrusted inputs**: the model's replies, file names and file 
 | `models/` | The `ModelClient` interface, a scripted fake for tests, and the Ollama adapter. **All network access lives here.** |
 | `tools/` | The tools the model can call, their argument schemas, and the keyword-search baseline. Each run's `ToolContext` holds the file policy, the clock, the limits and the map from file IDs to files; tools receive limits from it and never import `engine/`. |
 | `policy/` | Approved folders, access checks and the deny list. **All access to user files goes through here.** |
+| `documents/` | PDF text extraction. The file policy reads a PDF's bytes; `PdfExtractor` sends only those bytes to a separate worker process (`python -I -m filedora.documents.worker`), which never gets a path and opens no files. Time, size and memory limits stop a malformed or hostile PDF from hanging, flooding or crashing FileDora. (PDFs are not searched yet: this is the first of two steps.) |
 | `config.py`, `types.py`, `clock.py` | Config loading, shared typed records, and an injectable clock so tests are repeatable. |
 
 Dependencies point inward: the CLI calls the engine, and the engine never imports the CLI. That
@@ -133,6 +134,7 @@ undocumented, so its answer can only produce a warning; a missing or unexpected 
 | --- | --- | --- |
 | Model → engine | Tool calls, `finish`, notes | Schema validation, one call per turn, limits, unknown IDs rejected, notes length-capped and labelled as model-written |
 | Engine → files | Search and read requests | File policy: approved roots, real-path component checks, no links, revalidation on open, size limits |
+| PDF bytes → PDF worker | The content of one PDF at a time | Separate process in Python's isolated mode, bytes only (no path), 20 MiB per PDF, 5 s per PDF and 30 s of PDF time per question, 1 MiB of text per PDF, 512 MiB of memory on Linux; output discarded except length-checked replies; a failed PDF is skipped with a reason |
 | Files → model | Names, snippets, text | Bounded output, marked as data; paths shown relative to their approved folder (for example `Notes/Recipes/dal.md`); errors never reveal anything outside approved folders |
 | Engine → terminal | Paths, snippets, notes, errors | Control and escape characters stripped |
 | App → network | Model requests | Literal loopback IP and port only (no host names, not even `localhost`), checked before connecting; redirects and proxies disabled; replies size-capped; a model is used only if Ollama lists it as installed, nothing marks it as remote (cloud), and it supports tool calling |

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from filedora.documents.pdf import PdfLimits
 from filedora.tools.context import ToolLimits
 
 MAX_RESULTS = 20
@@ -44,3 +45,13 @@ TOOL_LIMITS = ToolLimits(
     max_snippet_chars=MAX_SNIPPET_CHARS,
     max_cached_text_bytes=MAX_CACHED_TEXT_BYTES,
 )
+
+PDF_LIMITS = PdfLimits(
+    max_pdf_bytes=20 * 1024 * 1024,
+    seconds_per_file=5.0,
+    seconds_per_run=30.0,
+    max_text_bytes=1024 * 1024,
+    worker_memory_bytes=512 * 1024 * 1024,
+    seconds_to_start=10.0,
+)
+"""PDF extraction (see ``documents/pdf.py``). The worker memory limit applies on Linux only."""
