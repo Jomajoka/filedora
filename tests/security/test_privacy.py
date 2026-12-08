@@ -5,6 +5,7 @@ These are safety tests: never weaken, skip or delete them.
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,73 @@ def test_sanitized_text_always_encodes_as_utf8() -> None:
 def test_sanitize_keeps_ordinary_text() -> None:
     text = "C:\\Users\\Ana\\Notes\\café résumé 日本語.md"
     assert sanitize(text) == text
+
+
+# Unicode categories whose characters are escaped: controls (Cc), invisible format characters
+# (Cf), surrogates (Cs), and line (Zl) and paragraph (Zp) separators. Spaces (Zs) are kept.
+UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+# Blocks escaped whole, unassigned code points included, because terminals show them as nothing.
+ALWAYS_ESCAPED_BLOCKS = {
+    "invisible operators and deprecated format characters": range(0x2060, 0x2070),
+    "tag characters": range(0xE0000, 0xE0080),
+}
+
+
+def _escape_of(code_point: int) -> str:
+    if code_point > 0xFFFF:
+        return chr(92) + f"U{code_point:08x}"
+    return chr(92) + f"u{code_point:04x}"
+
+
+def _code_points_in(categories: set[str]) -> list[int]:
+    return [c for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) in categories]
+
+
+def test_sanitize_escapes_every_character_in_an_unsafe_category() -> None:
+    # Built from this Python's Unicode data, so new format characters in a later Unicode
+    # version are covered without editing a list.
+    code_points = _code_points_in(UNSAFE_CATEGORIES)
+    assert len(code_points) > 2048  # the surrogates alone are 2048
+    _assert_each_escaped(code_points)
+
+
+@pytest.mark.parametrize("block", ALWAYS_ESCAPED_BLOCKS.values(), ids=ALWAYS_ESCAPED_BLOCKS.keys())
+def test_sanitize_escapes_whole_invisible_blocks(block: range) -> None:
+    _assert_each_escaped(list(block))
+
+
+def _assert_each_escaped(code_points: list[int]) -> None:
+    # Each character alone, so no other character in the text can make sanitize look closer,
+    # and all of them together between ordinary letters.
+    missed = [hex(c) for c in code_points if sanitize(chr(c)) != _escape_of(c)]
+    assert missed == []
+    text = "x".join(chr(c) for c in code_points)
+    assert sanitize(text) == "x".join(_escape_of(c) for c in code_points)
+
+
+def test_sanitize_keeps_every_space_character() -> None:
+    spaces = "".join(chr(c) for c in _code_points_in({"Zs"}))
+    assert chr(0x00A0) in spaces
+    assert chr(0x3000) in spaces
+    assert sanitize(spaces) == spaces
+
+
+def test_sanitize_keeps_letters_marks_and_emoji() -> None:
+    arabic = "".join(chr(c) for c in (0x0645, 0x0644, 0x0641))
+    devanagari = "".join(chr(c) for c in (0x0928, 0x094B, 0x091F))
+    flag = chr(0x1F1EE) + chr(0x1F1F3)
+    thumbs_up_medium_skin = chr(0x1F44D) + chr(0x1F3FD)
+    heart_with_variation_selector = chr(0x2764) + chr(0xFE0F)
+    text = "Ωμέγα " + arabic + devanagari + " 한국어 " + flag + thumbs_up_medium_skin
+    text += heart_with_variation_selector + chr(0x1F600)
+    assert sanitize(text) == text
+
+
+def test_sanitize_escapes_the_joiner_inside_joined_emoji() -> None:
+    # Accepted cost of the category rule: a zero-width joiner also hides text, so joined
+    # emoji show their parts with a visible escape between them.
+    man, laptop, joiner = chr(0x1F468), chr(0x1F4BB), chr(0x200D)
+    assert sanitize(man + joiner + laptop) == man + _escape_of(0x200D) + laptop
 
 
 @pytest.fixture
