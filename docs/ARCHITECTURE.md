@@ -106,6 +106,19 @@ approved folders that could not be searched. Files skipped on purpose by the saf
 denied names, links, hard links) are listed separately and don't make a search incomplete. The
 JSON output always includes every skip count.
 
+## `filedora doctor`
+
+`engine/service.py` `diagnose()` returns one typed `Check` (area, status, message) per check, and
+`cli/doctor_output.py` prints them and picks the exit code. Every check runs even when an earlier
+one fails, with two exceptions: a config that can't be read stops everything, and the model and
+cloud checks need Ollama to answer (they are reported as `skip` otherwise).
+
+Folders are checked with the same `FilePolicy` that searches use, but nothing is scanned or read.
+Ollama gets only metadata requests: `/api/version`, `/api/tags` and `/api/show` (the same
+local-only checks as `ask`), and `/api/status` for the cloud setting. That endpoint is
+undocumented, so its answer can only produce a warning; a missing or unexpected reply means
+"unknown", never a failure.
+
 ## Trust boundaries
 
 | Boundary | What crosses it | Protection |

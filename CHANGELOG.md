@@ -10,6 +10,11 @@ and are always listed.
 
 ### Added
 
+- `filedora doctor`: checks the config, each approved folder, Ollama, the model and Ollama's
+  cloud setting, and prints one line per check (`ok`, `warn`, `fail` or `skip`). It changes
+  nothing, opens no file in the folders and sends Ollama no question. Exit codes: 0 nothing
+  failed (warnings allowed), 2 config, model setting or folder problem, 3 Ollama or the model
+  unavailable or refused.
 - `filedora ask QUESTION`: a model running locally in Ollama searches the approved folders and
   lists the files it chose, with the same paths, dates and snippets as `filedora search`. Its
   note, if any, is labelled as written by the model. `--json` output is versioned
