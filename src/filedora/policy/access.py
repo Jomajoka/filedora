@@ -36,6 +36,7 @@ from filedora.policy.folders import FolderRefused, validate_folder
 from filedora.policy.paths import (
     is_hidden_attributes,
     is_link_attributes,
+    is_valid_unicode,
     is_windows_device_name,
     is_within,
     require_supported_platform,
@@ -360,7 +361,7 @@ def _classify(
         return SkipReason.OUTSIDE_ROOT
     if sys.platform == "win32" and (":" in name or is_windows_device_name(name)):
         return SkipReason.INVALID_NAME
-    if not _is_valid_unicode(name):
+    if not is_valid_unicode(name):
         return SkipReason.INVALID_NAME
     if is_denied(name):
         return SkipReason.DENIED
@@ -388,19 +389,6 @@ def _classify(
         device=st.st_dev,
         inode=st.st_ino,
     )
-
-
-def _is_valid_unicode(name: str) -> bool:
-    """False if the name holds a lone surrogate, so it cannot be printed or sent as UTF-8.
-
-    Python gives a Linux name with invalid UTF-8 bytes, or an NTFS name with an unpaired
-    surrogate, as a str containing lone surrogates.
-    """
-    try:
-        name.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
 
 
 def _open_checked(

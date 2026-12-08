@@ -66,3 +66,8 @@ and are always listed.
 - Text that cannot be encoded as UTF-8 (lone surrogates) in Ollama's replies, or in a question
   typed with invalid bytes on Linux, is replaced with U+FFFD before it is used or sent. Before,
   it crashed `ask`.
+- `filedora folders add` now refuses a folder whose path is not valid Unicode, as typed or once
+  resolved, and leaves the config unchanged. Before, it crashed while saving the config.
+- Text shown on screen now also escapes Unicode tag characters (U+E0000 to U+E007F), which are
+  invisible and can spell out hidden text. Escapes above U+FFFF use eight digits, such as
+  `\U000e0041`.

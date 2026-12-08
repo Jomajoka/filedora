@@ -71,6 +71,21 @@ def test_sanitize_escapes_invisible_line_breaking_and_surrogate_characters(
     assert cleaned == "before" + chr(92) + f"u{code_point:04x}" + "after"
 
 
+@pytest.mark.parametrize("code_point", [0xE0000, 0xE0001, 0xE0020, 0xE0041, 0xE007E, 0xE007F])
+def test_sanitize_escapes_tag_characters(code_point: int) -> None:
+    # Tag characters are invisible and can spell out hidden text letter by letter. Above
+    # U+FFFF the escape has eight digits, so it cannot be read as a shorter escape plus a digit.
+    unsafe = chr(code_point)
+    cleaned = sanitize(f"before{unsafe}after")
+    assert unsafe not in cleaned
+    assert cleaned == "before" + chr(92) + f"U{code_point:08x}" + "after"
+
+
+def test_sanitize_keeps_characters_next_to_the_tag_block() -> None:
+    text = chr(0xDFFFF) + chr(0xE0080) + chr(0x1F600)
+    assert sanitize(text) == text
+
+
 def test_sanitized_text_always_encodes_as_utf8() -> None:
     # A Linux file name with invalid bytes arrives as lone surrogates, which a strict UTF-8
     # terminal cannot print. After sanitize, printing must never fail.

@@ -3,7 +3,8 @@
 Only the user can approve folders, through the CLI. A folder is refused if it is a filesystem or
 drive root, the home folder or anything containing it, a network path, a system folder or
 anything inside one, or if it is itself a link or junction. Checks fail closed: if a rule cannot
-be checked, the folder is refused.
+be checked, the folder is refused. A path that is not valid Unicode is refused too, because it
+cannot be saved in the config or printed.
 """
 
 import os
@@ -15,6 +16,7 @@ from pathlib import Path, PureWindowsPath
 from filedora.policy.paths import (
     UnsupportedPlatformError,
     is_link_or_reparse_point,
+    is_valid_unicode,
     is_windows_device_name,
     is_within,
     normalized_parts,
@@ -43,6 +45,7 @@ _NETWORK_FILESYSTEMS = frozenset(
 )
 
 _WINDOWS_DRIVE_REMOTE = 4
+_NOT_UNICODE = "the path has a name that is not valid Unicode; rename it first"
 
 
 class RefusalReason(StrEnum):
@@ -80,6 +83,8 @@ def validate_folder(raw: str) -> Path:
         raise FolderRefused(RefusalReason.NETWORK, "network and device paths are not allowed")
     if "\x00" in raw:
         raise FolderRefused(RefusalReason.INVALID, "the path contains a null character")
+    if not is_valid_unicode(raw):
+        raise FolderRefused(RefusalReason.INVALID, _NOT_UNICODE)
     if sys.platform == "win32":
         _check_windows_names(raw)
 
@@ -93,6 +98,9 @@ def validate_folder(raw: str) -> Path:
     except OSError:
         raise FolderRefused(RefusalReason.NOT_FOUND, "the folder cannot be accessed") from None
 
+    if not is_valid_unicode(str(real)):
+        # The name typed was fine, but the real path has a name that is not.
+        raise FolderRefused(RefusalReason.INVALID, _NOT_UNICODE)
     if not real.is_dir():
         raise FolderRefused(RefusalReason.NOT_A_DIRECTORY, "the path is not a folder")
     if is_link_or_reparse_point(real):

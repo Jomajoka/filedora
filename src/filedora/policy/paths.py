@@ -54,6 +54,19 @@ def is_within(child: PurePath, parent: PurePath) -> bool:
     return child_parts[: len(parent_parts)] == parent_parts
 
 
+def is_valid_unicode(text: str) -> bool:
+    """False if ``text`` holds a lone surrogate, so it cannot be printed or saved as UTF-8.
+
+    Python gives a Linux name with invalid UTF-8 bytes, or an NTFS name with an unpaired
+    surrogate, as a str containing lone surrogates.
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def is_windows_device_name(name: str) -> bool:
     """True if ``name`` is a reserved Windows device name such as ``CON`` or ``nul.txt``."""
     stem = name.rstrip(" .").split(".", 1)[0].upper()

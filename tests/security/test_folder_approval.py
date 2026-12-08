@@ -5,7 +5,10 @@ import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
+from typer.testing import CliRunner
 
+from filedora.cli.app import app
+from filedora.cli.exit_codes import ExitCode
 from filedora.policy import folders
 from filedora.policy.folders import FolderRefused, RefusalReason, validate_folder
 from filedora.policy.paths import is_within, same_path
@@ -13,6 +16,7 @@ from tests.fixtures import make_junction, make_symlink
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows-specific rule")
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="Linux-specific rule")
+runner = CliRunner()
 
 
 def refused(raw: str) -> RefusalReason:
@@ -73,6 +77,57 @@ def test_refuses_file(tmp_path: Path) -> None:
 
 def test_refuses_null_character(allowed: Path) -> None:
     assert refused(str(allowed) + "\x00") == RefusalReason.INVALID
+
+
+# A Linux name with invalid UTF-8 bytes, or an NTFS name with an unpaired surrogate, reaches
+# Python as a lone surrogate. On Linux this str is created as the byte 0xff; on Windows as the
+# unpaired surrogate itself. Such a path cannot be saved in the config or printed.
+NOT_UNICODE = "notes" + chr(0xDCFF)
+
+
+def test_refuses_a_folder_whose_name_is_not_valid_unicode(allowed: Path) -> None:
+    bad = allowed / NOT_UNICODE
+    bad.mkdir()
+    assert refused(str(bad)) == RefusalReason.INVALID
+
+
+def test_refuses_a_folder_inside_one_whose_name_is_not_valid_unicode(allowed: Path) -> None:
+    inner = allowed / NOT_UNICODE / "inner"
+    inner.mkdir(parents=True)
+    assert refused(str(inner)) == RefusalReason.INVALID
+
+
+def test_a_missing_path_that_is_not_valid_unicode_is_refused_as_invalid(allowed: Path) -> None:
+    # The name typed is checked before the filesystem is asked about it.
+    assert refused(str(allowed / NOT_UNICODE / "missing")) == RefusalReason.INVALID
+
+
+def test_refuses_a_real_path_that_is_not_valid_unicode(allowed: Path) -> None:
+    # The path typed is valid, but its linked parent leads to a name that is not.
+    target = allowed / NOT_UNICODE
+    (target / "inner").mkdir(parents=True)
+    link = allowed / "linked-parent"
+    if sys.platform == "win32":
+        make_junction(link, target)
+    else:
+        make_symlink(link, target)
+    assert refused(str(link / "inner")) == RefusalReason.INVALID
+
+
+def test_folders_add_refuses_it_and_keeps_the_config(allowed: Path, config_file: Path) -> None:
+    # Before, `folders add` crashed with UnicodeEncodeError while saving the config.
+    good = allowed / "good"
+    good.mkdir()
+    assert runner.invoke(app, ["folders", "add", str(good)]).exit_code == ExitCode.OK
+    before = config_file.read_bytes()
+
+    bad = allowed / NOT_UNICODE
+    bad.mkdir()
+    result = runner.invoke(app, ["folders", "add", str(bad)])
+    assert result.exit_code == ExitCode.USAGE_OR_CONFIG, result.stderr
+    assert "refused" in result.stderr
+    assert chr(0xDCFF) not in result.stderr
+    assert config_file.read_bytes() == before
 
 
 # --- Roots, home and system folders --------------------------------------------------------
