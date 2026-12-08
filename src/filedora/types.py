@@ -82,7 +82,9 @@ class ToolError(_Record):
     message: str
 
 
-ToolName = Literal["search_files", "search_text", "read_file", "finish"]
+ToolName = Literal[
+    "search_files", "search_text", "read_file", "finish", "suggest_words", "search_again"
+]
 
 
 class ToolSpec(_Record):

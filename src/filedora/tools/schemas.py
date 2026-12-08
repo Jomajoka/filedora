@@ -24,6 +24,8 @@ from filedora.types import ToolError, ToolName, ToolSpec
 MAX_TERMS = 10
 MAX_TERM_CHARS = 100
 MAX_EXTENSIONS = 10
+MAX_SUGGESTED_WORDS = 8
+"""Most words the search flow's model may suggest at once."""
 MAX_FINISH_IDS = 20
 """Most files ``finish`` may return: the same as the results per search."""
 TEXT_EXTENSIONS = frozenset({"txt", "md", "pdf"})
@@ -67,7 +69,7 @@ class _Args(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
-class _Filters(_Args):
+class _Hints(_Args):
     extensions: list[Extension] | None = Field(
         default=None,
         min_length=1,
@@ -80,14 +82,17 @@ class _Filters(_Args):
     modified_to: OptionalDay = Field(
         default=None, description="Latest modified date, YYYY-MM-DD, inclusive, local time."
     )
-    limit: int | None = Field(default=None, ge=1, description="Most results to return.")
-    """Lowered to the engine's result limit when larger."""
 
     @model_validator(mode="after")
-    def _dates_in_order(self) -> "_Filters":
+    def _dates_in_order(self) -> "_Hints":
         if self.modified_from and self.modified_to and self.modified_from > self.modified_to:
             raise ValueError("modified_from is after modified_to")
         return self
+
+
+class _Filters(_Hints):
+    limit: int | None = Field(default=None, ge=1, description="Most results to return.")
+    """Lowered to the engine's result limit when larger."""
 
 
 class SearchFilesArgs(_Filters):
@@ -146,6 +151,23 @@ class FinishArgs(_Args):
         return self
 
 
+class SuggestWordsArgs(_Hints):
+    """Step 1 of the search flow: other wording for the question. The model sees no files yet."""
+
+    words: list[Term] = Field(
+        min_length=1,
+        max_length=MAX_SUGGESTED_WORDS,
+        description=(
+            "Other words or short phrases a matching file might contain or be named: synonyms, "
+            "related words, other spellings. Not the question's own words."
+        ),
+    )
+
+
+class SearchAgainArgs(SuggestWordsArgs):
+    """The search flow's one retry, when none of the candidates fit."""
+
+
 def parse_args[A: _Args](model: type[A], raw: Any) -> A | ToolError:
     """Validate the model's raw arguments, or explain the problem without echoing them."""
     try:
@@ -181,6 +203,14 @@ _DESCRIPTIONS: Final[dict[ToolName, str]] = {
         "End the search. Give the IDs of the files that answer the question, best first, or "
         "an empty list if none do."
     ),
+    "suggest_words": (
+        "Give other wording for the question, to search the files with. Optionally give the "
+        "modified date range and file extensions the question implies."
+    ),
+    "search_again": (
+        "Search once more with different words, when none of the candidates answer the "
+        "question. Allowed only once."
+    ),
 }
 
 
@@ -209,12 +239,26 @@ def _simplify(node: Any) -> Any:
     return {key: _simplify(value) for key, value in node.items()}
 
 
-TOOL_SPECS: Final[tuple[ToolSpec, ...]] = tuple(
-    ToolSpec(
-        name=name,
-        description=_DESCRIPTIONS[name],
-        parameters=_simplify(model.model_json_schema()),
+def _specs(tools: dict[ToolName, type[_Args]]) -> tuple[ToolSpec, ...]:
+    return tuple(
+        ToolSpec(
+            name=name,
+            description=_DESCRIPTIONS[name],
+            parameters=_simplify(model.model_json_schema()),
+        )
+        for name, model in tools.items()
     )
-    for name, model in TOOL_ARGS.items()
-)
-"""The tools as described to the model."""
+
+
+TOOL_SPECS: Final[tuple[ToolSpec, ...]] = _specs(TOOL_ARGS)
+"""The agent loop's tools as described to the model."""
+
+SUGGEST_TOOL_ARGS: Final[dict[ToolName, type[_Args]]] = {"suggest_words": SuggestWordsArgs}
+"""The search flow's first model call: its only tool."""
+PICK_TOOL_ARGS: Final[dict[ToolName, type[_Args]]] = {
+    "finish": FinishArgs,
+    "search_again": SearchAgainArgs,
+}
+"""The search flow's choosing step: pick candidates, or search once more."""
+SUGGEST_TOOL_SPECS: Final[tuple[ToolSpec, ...]] = _specs(SUGGEST_TOOL_ARGS)
+PICK_TOOL_SPECS: Final[tuple[ToolSpec, ...]] = _specs(PICK_TOOL_ARGS)

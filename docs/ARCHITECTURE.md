@@ -105,6 +105,25 @@ next run.
 the number of arguments, a status and the duration. Events have no free text fields, so they can
 never hold search terms, paths, file text or anything the model wrote.
 
+### The search flow: code searches, the model picks
+
+`engine/flow.py` answers a question with a fixed flow instead of the open-ended loop
+([decision 0006](decisions/0006-code-searches-model-picks.md)). It is not yet used by
+`filedora ask`.
+
+1. The keyword search with the question's words starts at once. Meanwhile, on another thread, one
+   model call (`suggest_words`) is sent only the system prompt and the question, and returns
+   other words and, optionally, a date range and file types.
+2. Code searches again with the question's words and the model's. Files that fit the suggested
+   dates and types move to the front; none is dropped. The top 8 become candidates, shown with
+   their IDs, folder-relative paths, dates and snippets.
+3. The model calls `finish` with candidate IDs, or `search_again` once with new words.
+
+The first call is optional: if it fails, times out or is invalid, the flow goes on with the
+keyword results, without a repair. The choosing step follows the loop's rules above: 2 repair
+attempts, only IDs the model was shown, results from the engine's records, and the same statuses.
+The 6-request limit counts the first call. Each step offers the model only its own tools.
+
 `filedora search` skips the model. It runs the keyword baseline (`tools/baseline.py`) through the
 same file policy, ranks files by how many distinct query words they contain, and doesn't interpret
 dates.

@@ -164,7 +164,7 @@ class _Run:
 
         call = reply.tool_calls[0]
         name = _known_tool(call.name)
-        raw = _decode(call.arguments)
+        raw = decode_arguments(call.arguments)
         count = len(raw) if isinstance(raw, dict) else 0
         if name is None:
             error = ToolError(
@@ -245,7 +245,7 @@ class _Run:
     ) -> AgentResult | None:
         self.invalid_outputs += 1
         if call is None:
-            self.messages.append(Message(role="user", content=_error_json(error)))
+            self.messages.append(Message(role="user", content=error_json(error)))
         else:
             self._answer(call, error)
         self._trace(step_started, tool, count, "invalid_output")
@@ -256,7 +256,7 @@ class _Run:
 
     def _answer(self, call: ToolCall, result: SearchResponse | ReadResponse | ToolError) -> None:
         if isinstance(result, ToolError):
-            content = _error_json(result)
+            content = error_json(result)
         else:
             content = self._for_model(result).model_dump_json()
         self.messages.append(Message(role="tool", tool_name=call.name, content=content))
@@ -332,7 +332,7 @@ def _known_tool(name: str) -> ToolName | None:
     return None
 
 
-def _decode(arguments: Any) -> Any:
+def decode_arguments(arguments: Any) -> Any:
     """Arguments sent as JSON text are decoded; anything else is checked as it is."""
     if not isinstance(arguments, str):
         return arguments
@@ -342,5 +342,5 @@ def _decode(arguments: Any) -> Any:
         return arguments
 
 
-def _error_json(error: ToolError) -> str:
+def error_json(error: ToolError) -> str:
     return json.dumps({"error": error.model_dump()})

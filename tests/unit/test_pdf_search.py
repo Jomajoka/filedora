@@ -22,6 +22,7 @@ from filedora.clock import FixedClock
 from filedora.documents.pdf import PdfExtractor
 from filedora.engine import service
 from filedora.engine.agent import run_agent
+from filedora.engine.flow import run_flow
 from filedora.engine.limits import TOOL_LIMITS
 from filedora.models.fake import FakeModelClient, tool_call_reply
 from filedora.policy.access import FileEntry, FilePolicy
@@ -255,6 +256,41 @@ def test_no_worker_outlives_an_agent_run_that_fails(
     model = Broken([tool_call_reply("search_text", {"terms": ["placement"]})])
     with pytest.raises(RuntimeError):
         run_agent("find it", model=model, policy=FilePolicy([str(notes)]), clock=FixedClock(NOW))
+    assert recorded
+    assert all(process.poll() is not None for process in recorded)
+    assert RecordingExtractor.unclosed == set()
+
+
+def test_the_search_flow_finds_pdf_text_and_stops_its_worker(
+    notes: Path, recorded: list["subprocess.Popen[bytes]"]
+) -> None:
+    def pick_offer(messages: Any) -> Any:
+        content = messages[-1].content
+        shown = json.loads(content[content.index("{") :])["candidates"]
+        ids = {c["file"]["name"]: c["file"]["file_id"] for c in shown}
+        return tool_call_reply("finish", {"file_ids": [ids["offer.pdf"]]})
+
+    model = FakeModelClient(
+        [tool_call_reply("suggest_words", {"words": ["placement"]}), pick_offer]
+    )
+    result = run_flow(
+        "find my internship offer",
+        model=model,
+        policy=FilePolicy([str(notes)]),
+        clock=FixedClock(NOW),
+    )
+    assert [hit.file.name for hit in result.hits] == ["offer.pdf"]
+    assert recorded
+    assert all(process.poll() is not None for process in recorded)
+    assert RecordingExtractor.unclosed == set()
+
+
+def test_no_worker_outlives_a_search_flow_that_fails(
+    notes: Path, recorded: list["subprocess.Popen[bytes]"]
+) -> None:
+    model = FakeModelClient([tool_call_reply("suggest_words", {"words": ["placement"]})])
+    with pytest.raises(AssertionError):  # The fake model has no reply left for the pick.
+        run_flow("find it", model=model, policy=FilePolicy([str(notes)]), clock=FixedClock(NOW))
     assert recorded
     assert all(process.poll() is not None for process in recorded)
     assert RecordingExtractor.unclosed == set()
