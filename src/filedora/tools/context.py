@@ -1,17 +1,24 @@
 """What a tool call needs: the file policy, a clock, limits and this run's file IDs.
 
-The engine builds one context per run. Tools receive their limits here instead of importing
-them, so ``tools/`` never depends on ``engine/``.
+The engine builds one context per run (one question, or one ``filedora search``). Tools receive
+their limits here instead of importing them, so ``tools/`` never depends on ``engine/``.
+
+The context also keeps what the run has seen: the first scan of the approved folders, and the
+text of each file read through the policy (or why it was skipped). Later searches in the same
+run reuse them instead of walking the folders and reading the files again. The text stays in
+memory only, up to ``ToolLimits.max_cached_text_bytes``, and goes when the run ends. Files added
+during a run are seen by the next run.
 """
 
 import os
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from filedora.clock import Clock
-from filedora.policy.access import FileEntry, FilePolicy
+from filedora.policy.access import FileEntry, FilePolicy, FileSkipped, ScanResult, SkipReason
 from filedora.types import FileRecord
 
 
@@ -27,6 +34,8 @@ class ToolLimits:
     max_read_chars: int
     max_snippets: int
     max_snippet_chars: int
+    max_cached_text_bytes: int
+    """Memory for the text kept per run; files past it are read again when needed."""
 
 
 class FileRegistry:
@@ -63,6 +72,49 @@ class ToolContext:
     deadline: float | None = None
     """A value of ``monotonic`` after which searches stop. Give the policy the same clock."""
     monotonic: Callable[[], float] = time.monotonic
+    _scan: ScanResult | None = field(default=None, init=False, repr=False)
+    _texts: dict[FileEntry, str | SkipReason] = field(default_factory=dict, init=False, repr=False)
+    _cached_text_bytes: int = field(default=0, init=False, repr=False)
+
+    def scan(self) -> ScanResult:
+        """The files in the approved folders. The first call scans; later calls reuse it.
+
+        Callers must not change the result: copy ``skipped`` before counting into it.
+        """
+        if self._scan is None:
+            self._scan = self.policy.scan(
+                max_entries=self.limits.max_entries, deadline=self.deadline
+            )
+        return self._scan
+
+    def read_text(self, entry: FileEntry) -> str:
+        """The file's text, read through the policy at most once per run while it fits the cap.
+
+        Raises :class:`FileSkipped` for files over the size limit and for files the policy
+        refuses. A refusal is kept, so the file is not tried again in this run.
+        """
+        if entry.size_bytes > self.limits.max_file_bytes:
+            raise FileSkipped(SkipReason.TOO_LARGE)
+        kept = self._texts.get(entry)
+        if isinstance(kept, SkipReason):
+            raise FileSkipped(kept)
+        if kept is not None:
+            return kept
+        try:
+            text = self.policy.read_text(entry, max_bytes=self.limits.max_file_bytes)
+        except FileSkipped as e:
+            self._texts[entry] = e.reason
+            raise
+        size = sys.getsizeof(text)
+        if self._cached_text_bytes + size <= self.limits.max_cached_text_bytes:
+            self._texts[entry] = text
+            self._cached_text_bytes += size
+        return text
+
+    @property
+    def cached_text_bytes(self) -> int:
+        """Memory used by the text kept in this run."""
+        return self._cached_text_bytes
 
     def record(self, entry: FileEntry) -> FileRecord:
         """Describe ``entry`` for output, registering its ID."""

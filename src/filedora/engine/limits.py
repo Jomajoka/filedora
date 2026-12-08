@@ -11,6 +11,8 @@ MAX_READ_LINES = 200
 MAX_READ_CHARS = 8_000
 MAX_SNIPPETS = 3
 MAX_SNIPPET_CHARS = 200
+MAX_CACHED_TEXT_BYTES = 64 * 1024 * 1024
+"""Memory for the file text one run keeps, so repeated searches do not reread files."""
 RUN_TIMEOUT_SECONDS = 300
 """A whole run: one agent question, or one ``filedora search``."""
 MODEL_REQUEST_TIMEOUT_SECONDS = 120
@@ -40,4 +42,5 @@ TOOL_LIMITS = ToolLimits(
     max_read_chars=MAX_READ_CHARS,
     max_snippets=MAX_SNIPPETS,
     max_snippet_chars=MAX_SNIPPET_CHARS,
+    max_cached_text_bytes=MAX_CACHED_TEXT_BYTES,
 )

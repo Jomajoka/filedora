@@ -5,7 +5,7 @@ files are read, through the file policy, and the text returned is bounded by lin
 limits.
 """
 
-from filedora.policy.access import FileSkipped, SkipReason
+from filedora.policy.access import FileSkipped
 from filedora.tools.context import ToolContext, extension_of
 from filedora.tools.schemas import TEXT_EXTENSIONS, ReadFileArgs
 from filedora.types import ReadResponse, ToolError
@@ -24,9 +24,7 @@ def read_file(ctx: ToolContext, args: ReadFileArgs) -> ReadResponse | ToolError:
             message=f"File {args.file_id} is not a .txt or .md file, so it cannot be read.",
         )
     try:
-        if entry.size_bytes > ctx.limits.max_file_bytes:
-            raise FileSkipped(SkipReason.TOO_LARGE)
-        text = ctx.policy.read_text(entry, max_bytes=ctx.limits.max_file_bytes)
+        text = ctx.read_text(entry)
     except FileSkipped as e:
         return ToolError(
             code="file_unavailable",

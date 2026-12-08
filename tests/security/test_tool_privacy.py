@@ -137,6 +137,35 @@ def test_file_swapped_after_search_never_leaks(tree: tuple[Path, Path]) -> None:
     assert MARKER not in result.model_dump_json()
 
 
+def test_file_swapped_after_a_text_search_never_leaks(tree: tuple[Path, Path]) -> None:
+    # search_text reads and keeps the allowed note for the rest of the run. Swapping the file
+    # afterwards must not expose the new content: read_file returns the text read through the
+    # policy, or refuses, and never reads the swapped-in file.
+    allowed, forbidden = tree
+    ctx = context(allowed)
+    args = parse_args(SearchTextArgs, {"terms": ["allowed"]})
+    assert isinstance(args, SearchTextArgs)
+    (hit,) = search_text(ctx, args).hits
+    (allowed / "ok.md").unlink()
+    (forbidden / f"{FORBIDDEN}.md").replace(allowed / "ok.md")
+    read_args = parse_args(ReadFileArgs, {"file_id": hit.file.file_id})
+    assert isinstance(read_args, ReadFileArgs)
+    result = read_file(ctx, read_args)
+    assert MARKER not in result.model_dump_json()
+    if isinstance(result, ReadResponse):
+        assert result.text == "an allowed note"
+
+
+def test_repeated_searches_in_one_run_never_leak(tree: tuple[Path, Path]) -> None:
+    # The second pass is served from the run's scan and text cache.
+    allowed, forbidden = tree
+    ctx = context(allowed)
+    first = run_everything(ctx)
+    second = run_everything(ctx)
+    assert_nothing_leaks(first + second, forbidden, allowed.parent / "Notes-private")
+    assert second == first
+
+
 def test_ids_are_the_only_way_to_read(tree: tuple[Path, Path]) -> None:
     _, forbidden = tree
     for raw in (
