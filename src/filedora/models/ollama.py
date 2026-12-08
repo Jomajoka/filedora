@@ -163,6 +163,16 @@ class OllamaClient:
             raise _unreadable()
         return version
 
+    def cloud_disabled(self, *, timeout: float = METADATA_TIMEOUT_SECONDS) -> bool | None:
+        """Whether Ollama's cloud features are turned off, or ``None`` if the reply is unclear.
+
+        ``/api/status`` is undocumented (it replies ``{"cloud": {"disabled": ..., ...}}``), so
+        this is advice for ``doctor`` only. FileDora's own local-only checks never depend on it.
+        """
+        cloud = self._request("GET", "/api/status", timeout=timeout).get("cloud")
+        disabled = cloud.get("disabled") if isinstance(cloud, dict) else None
+        return disabled if isinstance(disabled, bool) else None
+
     def check_model(self, name: str, *, timeout: float = METADATA_TIMEOUT_SECONDS) -> LocalModel:
         """Check that ``name`` is installed, runs on this computer and supports tools."""
         if not name:

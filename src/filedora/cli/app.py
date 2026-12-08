@@ -10,7 +10,7 @@ from typing import Annotated, NoReturn
 import typer
 
 from filedora import __version__
-from filedora.cli import ask_output, search_output
+from filedora.cli import ask_output, doctor_output, search_output
 from filedora.cli.exit_codes import ExitCode
 from filedora.cli.sanitize import sanitize
 from filedora.config import ConfigError
@@ -39,11 +39,6 @@ app.add_typer(model_app, name="model")
 def _fail(message: str, code: ExitCode) -> NoReturn:
     typer.echo(f"Error: {sanitize(message)}", err=True)
     raise typer.Exit(code=code)
-
-
-def _not_implemented(command: str) -> NoReturn:
-    typer.echo(f"filedora {command}: not implemented yet", err=True)
-    raise typer.Exit(code=ExitCode.INTERNAL_ERROR)
 
 
 def _version_callback(value: bool) -> None:
@@ -219,7 +214,10 @@ def model_set(
 @app.command()
 def doctor() -> None:
     """Check config, folders, Ollama and the model."""
-    _not_implemented("doctor")
+    checks = service.diagnose()
+    for line in doctor_output.to_text(checks):
+        typer.echo(line)
+    raise typer.Exit(code=doctor_output.exit_code(checks))
 
 
 def main() -> None:
