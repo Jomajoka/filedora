@@ -140,6 +140,10 @@ nothing failed (warnings are fine), 2 when the config, the model setting or a fo
 | `filedora ask QUESTION [--json] [--verbose] [--model NAME]` | Ask the local model to find files |
 | `filedora doctor` | Check config, folders, Ollama and the model |
 
+`--json` output carries a `schema_version`. New fields can be added without changing it, so
+programs reading it should ignore fields they don't know. Removing or renaming a field, or
+changing its type or meaning, comes with a new `schema_version`.
+
 ## What v1 will not do
 
 Word documents, or scanned PDFs (OCR: only PDFs with real text are searched); semantic search or a persistent index; follow-up questions; changing or opening

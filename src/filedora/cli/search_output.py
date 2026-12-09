@@ -1,6 +1,7 @@
 """How ``filedora search`` shows its results, as text or JSON.
 
-The JSON shape is a public interface: change it only with a new ``schema_version``. JSON is
+The JSON shape is a public interface. Adding a field keeps the ``schema_version``; removing
+or renaming a field, or changing its type or meaning, needs a new one. JSON is
 written with ``ensure_ascii=True``, so control characters in names and snippets are escaped
 (``\\u001b``) and programs still get the exact text. Text output passes everything from the
 filesystem through :func:`sanitize`.

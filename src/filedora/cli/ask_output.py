@@ -1,6 +1,7 @@
 """How ``filedora ask`` shows its results, its ``--verbose`` trace and its exit code.
 
-The JSON shape is a public interface: change it only with a new ``schema_version``. As with
+The JSON shape is a public interface. Adding a field keeps the ``schema_version``; removing
+or renaming a field, or changing its type or meaning, needs a new one. As with
 ``filedora search``, JSON is written with ``ensure_ascii=True`` and text output passes
 everything from files or the model through :func:`sanitize`. The model's note is always
 labelled as written by the model.
