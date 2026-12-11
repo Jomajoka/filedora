@@ -69,7 +69,7 @@ def is_valid_unicode(text: str) -> bool:
 
 def is_windows_device_name(name: str) -> bool:
     """True if ``name`` is a reserved Windows device name such as ``CON`` or ``nul.txt``."""
-    stem = name.rstrip(" .").split(".", 1)[0].upper()
+    stem = name.rstrip(" .").split(".", 1)[0].rstrip(" ").upper()
     return stem in _WINDOWS_DEVICE_NAMES
 
 
