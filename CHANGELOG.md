@@ -75,6 +75,8 @@ and are always listed.
 
 ### Security
 
+- Reject reserved Windows device names with spaces before the extension, such as `CON .txt`.
+
 - Text shown on screen now also escapes invisible characters (zero-width characters, the soft
   hyphen, the byte order mark), line and paragraph separators, and the stand-in characters Python
   uses for file names with invalid bytes. Such a name could hide text or crash the output.

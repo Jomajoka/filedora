@@ -13,7 +13,7 @@ import pytest
 
 from filedora.policy import access
 from filedora.policy.access import FileEntry, FilePolicy, FileSkipped, ScanResult, SkipReason
-from filedora.policy.paths import UnsupportedPlatformError
+from filedora.policy.paths import UnsupportedPlatformError, is_windows_device_name
 from tests.fixtures import make_junction, make_symlink, make_tree
 
 MARKER = "MARKER-4b1d0c2e-must-never-leak"
@@ -230,6 +230,27 @@ def test_alternate_data_streams_are_invisible(notes: Path) -> None:
     result = scan(policy)
     assert len([e for e in result.entries if e.path.name.startswith("todo.txt")]) == 1
     assert policy.read_text(entry_named(result, "todo.txt"), max_bytes=MAX_BYTES) == "Buy milk"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("CON", True),
+        ("con.txt", True),
+        ("CON .txt", True),
+        ("nul  .md", True),
+        ("COM1 .log", True),
+        ("AUX.tar.gz", True),
+        ("CON.", True),
+        ("CON ", True),
+        ("CONx.txt", False),
+        ("console.md", False),
+        ("nullable.txt", False),
+        ("com10.txt", False),
+    ],
+)
+def test_is_windows_device_name(name: str, expected: bool) -> None:
+    assert is_windows_device_name(name) is expected
 
 
 @windows_only
