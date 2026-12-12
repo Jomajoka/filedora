@@ -24,7 +24,7 @@ from filedora.tools.context import ToolContext, ToolLimits
 from filedora.tools.read import read_file
 from filedora.tools.schemas import ReadFileArgs, SearchFilesArgs, SearchTextArgs, parse_args
 from filedora.tools.search import search_files, search_text
-from filedora.tools.words import words_of
+from filedora.tools.words import WordStats, word_stats
 from filedora.types import ReadResponse, SearchResponse, ToolError
 from tests.fixtures import make_tree
 
@@ -205,11 +205,11 @@ def test_each_text_is_split_into_words_once_per_run(
 ) -> None:
     splits: Counter[str] = Counter()
 
-    def counting(text: str) -> frozenset[str]:
+    def counting(text: str) -> WordStats:
         splits[text] += 1
-        return words_of(text)
+        return word_stats(text)
 
-    monkeypatch.setattr("filedora.tools.context.words_of", counting)
+    monkeypatch.setattr("filedora.tools.context.word_stats", counting)
     ctx, _ = context(notes)
     first = keyword_search(ctx, ["budget", "rent"])
     again = keyword_search(ctx, ["dal", "rent"])

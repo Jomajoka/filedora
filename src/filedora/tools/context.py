@@ -26,7 +26,7 @@ from types import TracebackType
 from filedora.clock import Clock
 from filedora.documents.pdf import PdfExtractor, PdfLimits
 from filedora.policy.access import FileEntry, FilePolicy, FileSkipped, ScanResult, SkipReason
-from filedora.tools.words import words_of
+from filedora.tools.words import WordStats, word_stats
 from filedora.types import FileRecord
 
 
@@ -84,7 +84,7 @@ class ToolContext:
     monotonic: Callable[[], float] = time.monotonic
     _scan: ScanResult | None = field(default=None, init=False, repr=False)
     _texts: dict[FileEntry, str | SkipReason] = field(default_factory=dict, init=False, repr=False)
-    _words: dict[FileEntry, frozenset[str]] = field(default_factory=dict, init=False, repr=False)
+    _words: dict[FileEntry, WordStats] = field(default_factory=dict, init=False, repr=False)
     _cached_text_bytes: int = field(default=0, init=False, repr=False)
     _pdf: PdfExtractor | None = field(default=None, init=False, repr=False)
 
@@ -129,15 +129,15 @@ class ToolContext:
             self._cached_text_bytes += size
         return text
 
-    def text_words(self, entry: FileEntry, text: str) -> frozenset[str]:
-        """The matching forms of the words in ``text``, the text :meth:`read_text` gave for
-        ``entry``. Kept for the run while the text is kept, and counted in the same cap."""
+    def text_words(self, entry: FileEntry, text: str) -> WordStats:
+        """The words of ``text``, the text :meth:`read_text` gave for ``entry``, counted for
+        matching and ranking. Kept for the run while the text is kept, in the same cap."""
         kept = self._words.get(entry)
         if kept is not None:
             return kept
-        words = words_of(text)
+        words = word_stats(text)
         if isinstance(self._texts.get(entry), str):
-            size = sys.getsizeof(words) + sum(sys.getsizeof(word) for word in words)
+            size = sys.getsizeof(words.counts) + sum(sys.getsizeof(w) for w in words.counts)
             if self._cached_text_bytes + size <= self.limits.max_cached_text_bytes:
                 self._words[entry] = words
                 self._cached_text_bytes += size

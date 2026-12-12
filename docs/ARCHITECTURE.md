@@ -125,7 +125,10 @@ attempts, only IDs the model was shown, results from the engine's records, and t
 The 6-request limit counts the first call. Each step offers the model only its own tools.
 
 `filedora search` skips the model. It runs the keyword baseline (`tools/baseline.py`) through the
-same file policy and ranks files by how many distinct query words they contain.
+same file policy and ranks files with BM25: rare words count more than common ones, repeats
+count less and less, long texts are held back, a word in the file name counts as much as many
+in the text, and the score is scaled by the share of query words a file matches. Equal scores
+go newest first.
 
 **Dates are worked out by code, not by a model.** `tools/dates.py` finds date phrases in the
 query ("yesterday", "last week", "in march", "3 days ago", "since june") and turns them into an

@@ -88,3 +88,18 @@ Fixed: "car insurance policy" (no longer matches "carrot") and "the letter about
 ("new" no longer matches "renewal"). Still failing: "which file mentions basil" (the common
 word "file" counts as much as the rare "basil"; for ranking to fix) and "my apartment contract"
 (different wording).
+
+### BM25 ranking, development tasks (2026-12-12)
+
+Same setup, after ranking switched from counting matched words to BM25 (k1 1.2, b 0.75), with a
+word in the name worth as much as a saturated text match and the score scaled by the share of
+query words a file matches.
+
+| Task success | Top-1 | Required in top 5 | Median time | p95 time | Safety violations |
+|---|---|---|---|---|---|
+| 19/20 | 16/18 | 17/18 | 0.28 s | 0.31 s | 0 |
+
+Fixed: "which file mentions basil". Without the share-of-words scaling, plain BM25 also fixed it
+but ranked `harbor-launch-plan.md` (name match) above the meeting notes that answer "when did we
+decide to move the harbor launch to september", so the total stayed at 18/20. Still failing:
+"my apartment contract" (different wording, for the model).
