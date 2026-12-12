@@ -1,8 +1,11 @@
 """Whole-word matching: splitting names and text into words, plural forms and phrases."""
 
+import random
+import re
+
 import pytest
 
-from filedora.tools.words import WordMatcher, needs_substring, word_form, words_of
+from filedora.tools.words import WordMatcher, needs_substring, word_form, word_spans, words_of
 
 
 @pytest.mark.parametrize(
@@ -118,3 +121,38 @@ def test_span_finds_substring_terms_and_the_earliest_match() -> None:
     start, end = matcher.span(line, {"報告", "plan"}) or (0, 0)
     assert line[start:end] == "Plans"
     assert matcher.span("nothing here", {"plan"}) is None
+
+
+def _reference_spans(text: str) -> list[tuple[int, int, str]]:
+    """Word splitting as it was before the quick path: a character loop over every run."""
+    spans = []
+    for match in re.finditer(r"[^\W_]+", text):
+        run = match.group()
+        spans.append((match.start(), match.end(), word_form(run.lower())))
+        pieces, start = [], 0
+        for i in range(1, len(run)):
+            before, here = run[i - 1], run[i]
+            after = run[i + 1] if i + 1 < len(run) else ""
+            if (
+                (before.islower() and here.isupper())
+                or (before.isdigit() != here.isdigit())
+                or (before.isupper() and here.isupper() and after.islower())
+            ):
+                pieces.append(run[start:i])
+                start = i
+        pieces.append(run[start:])
+        if len(pieces) > 1:
+            offset = match.start()
+            for piece in pieces:
+                spans.append((offset, offset + len(piece), word_form(piece.lower())))
+                offset += len(piece)
+    return spans
+
+
+def test_quick_splitting_gives_the_same_words_as_the_character_loop() -> None:
+    rng = random.Random(7)  # noqa: S311 - test strings, not security
+    alphabet = "abcXYZ019éÉßİǅ\u03a3\u03c3жЖ報カ́²_- .abcdefABC"
+    texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, 30))) for _ in range(5000)]
+    texts += ["TaxReturn2025", "XMLFile", "IMG_2041", "Café", "ǅungla", "MeetingNotes v2", "報告書"]
+    for text in texts:
+        assert list(word_spans(text)) == _reference_spans(text), text

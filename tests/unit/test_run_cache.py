@@ -6,7 +6,9 @@ empty. The cache changes speed only: results must be the same as without it.
 """
 
 import sys
+import threading
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -223,3 +225,120 @@ def test_words_past_the_cap_are_split_again_with_the_same_results(notes: Path) -
     first = keyword_search(ctx, ["rent"])
     assert keyword_search(ctx, ["rent"]) == first
     assert ctx.cached_text_bytes == 0
+
+
+class ThreadRecordingPolicy(CountingPolicy):
+    """Also records which thread read each file, and can move a fake clock on each read."""
+
+    def __init__(
+        self,
+        folders: list[str],
+        on_read: Callable[[], None] | None = None,
+        monotonic: Callable[[], float] | None = None,
+    ) -> None:
+        super().__init__(folders)
+        if monotonic is not None:
+            self._monotonic = monotonic  # The scan must see the same fake clock as the run.
+        self.threads: list[str] = []
+        self.on_read = on_read
+
+    def read_text(self, entry: FileEntry, *, max_bytes: int) -> str:
+        self.threads.append(threading.current_thread().name)
+        if self.on_read is not None:
+            self.on_read()
+        return super().read_text(entry, max_bytes=max_bytes)
+
+
+@pytest.fixture
+def many(tmp_path: Path) -> Path:
+    files = {f"note-{i:03}.md": f"basil note {i}\n" + "harbor " * (i % 7) for i in range(120)}
+    files.update({"bad.txt": "", "photo.jpg": "not a photo"})
+    root = make_tree(tmp_path / "allowed" / "Many", files)
+    (root / "bad.txt").write_bytes(b"\xff\xfe not utf-8 \x00")
+    return root.resolve()
+
+
+@pytest.mark.parametrize("threads", [2, 4])
+def test_reading_on_threads_gives_the_same_results(many: Path, threads: int) -> None:
+    one, _ = context(many, replace(TOOL_LIMITS, read_threads=1))
+    more, policy = context(many, replace(TOOL_LIMITS, read_threads=threads))
+    with one, more:
+        assert without_ids(keyword_search(more, ["basil", "harbor"])) == without_ids(
+            keyword_search(one, ["basil", "harbor"])
+        )
+    assert set(policy.reads.values()) == {1}  # Each file read once, on whichever thread.
+
+
+def test_threads_read_through_the_policy_and_one_thread_reads_inline(many: Path) -> None:
+    policy = ThreadRecordingPolicy([str(many)])
+    ctx = ToolContext(
+        policy=policy, clock=FixedClock(NOW), limits=replace(TOOL_LIMITS, read_threads=2)
+    )
+    with ctx:
+        keyword_search(ctx, ["basil"])
+    assert {name.startswith("filedora-read") for name in policy.threads} == {True}
+
+    inline = ThreadRecordingPolicy([str(many)])
+    ctx = ToolContext(
+        policy=inline, clock=FixedClock(NOW), limits=replace(TOOL_LIMITS, read_threads=1)
+    )
+    with ctx:
+        keyword_search(ctx, ["basil"])
+    assert set(inline.threads) == {threading.current_thread().name}
+
+
+@pytest.mark.parametrize("threads", [1, 2])
+def test_no_file_is_read_after_the_deadline(many: Path, threads: int) -> None:
+    now = [0.0]
+
+    def tick() -> None:
+        now[0] += 1.0
+
+    policy = ThreadRecordingPolicy([str(many)], on_read=tick, monotonic=lambda: now[0])
+    ctx = ToolContext(
+        policy=policy,
+        clock=FixedClock(NOW),
+        limits=replace(TOOL_LIMITS, read_threads=threads),
+        deadline=5.0,
+        monotonic=lambda: now[0],
+    )
+    with ctx:
+        response = keyword_search(ctx, ["basil"])
+    reads = sum(policy.reads.values())
+    assert reads >= 5  # Files were read until the deadline...
+    assert response.truncated
+    # Reads in flight when the deadline passed may finish; none starts later.
+    assert reads <= 5 + threads * 8
+    assert not [t for t in threading.enumerate() if t.name.startswith("filedora-read")]
+    assert sum(policy.reads.values()) == reads
+
+
+def test_stopping_early_leaves_no_reader_threads(many: Path) -> None:
+    ctx, policy = context(many, replace(TOOL_LIMITS, read_threads=2))
+    with ctx:
+        reader = ctx.read_texts(ctx.scan().entries, frozenset({"md", "txt"}))
+        next(reader)
+        reader.close()
+    assert not [t for t in threading.enumerate() if t.name.startswith("filedora-read")]
+    assert sum(policy.reads.values()) <= 1 + 2 * 8
+
+
+@pytest.mark.parametrize(("threads", "most"), [(1, 5), (2, 5 + 2 * 8)])
+def test_the_reader_itself_stops_at_the_deadline(many: Path, threads: int, most: int) -> None:
+    now = [0.0]
+
+    def tick() -> None:
+        now[0] += 1.0
+
+    policy = ThreadRecordingPolicy([str(many)], on_read=tick, monotonic=lambda: now[0])
+    ctx = ToolContext(
+        policy=policy,
+        clock=FixedClock(NOW),
+        limits=replace(TOOL_LIMITS, read_threads=threads),
+        deadline=5.0,
+        monotonic=lambda: now[0],
+    )
+    with ctx:
+        given = list(ctx.read_texts(ctx.scan().entries, frozenset({"md", "txt"})))
+    assert 5 <= sum(policy.reads.values()) <= most  # Read until the deadline, then stopped.
+    assert len(given) < len(ctx.scan().entries)

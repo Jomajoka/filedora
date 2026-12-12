@@ -20,6 +20,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 
 _RUN = re.compile(r"[^\W_]+")
 
@@ -45,6 +46,7 @@ def needs_substring(word: str) -> bool:
     return any(start <= ord(char) <= end for char in word for start, end in _NO_SPACE_RANGES)
 
 
+@lru_cache(maxsize=1 << 16)  # The same words recur across files; at most a few MiB.
 def word_form(word: str) -> str:
     """The form of a lowercase ``word`` used for matching: common English plurals reduced.
 
@@ -89,11 +91,23 @@ def _parts(run: str) -> Iterator[str]:
     yield run[start:]
 
 
+def _one_part(run: str) -> bool:
+    """True when :func:`_parts` would not split ``run``: a quick check in C for common words.
+
+    All digits, or all letters in one case pattern (lowercase, UPPERCASE or Capitalized).
+    """
+    return run.isdigit() or (
+        run.isalpha() and (run.islower() or run.isupper() or run[1:].islower())
+    )
+
+
 def word_spans(text: str) -> Iterator[tuple[int, int, str]]:
     """Every word in ``text``: its start, end and matching form. Whole runs come first."""
     for match in _RUN.finditer(text):
         run = match.group()
         yield match.start(), match.end(), word_form(run.lower())
+        if _one_part(run):
+            continue
         pieces = list(_parts(run))
         if len(pieces) > 1:
             offset = match.start()
