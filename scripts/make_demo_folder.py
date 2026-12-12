@@ -68,7 +68,7 @@ def create_demo(root: Path, today: date) -> int:
     for name, day, lines in pdfs:
         path = root / name
         with path.open("xb") as binary:
-            binary.write(_text_pdf(lines))
+            binary.write(text_pdf(lines))
         stamp = datetime.combine(day, time(12)).timestamp()
         os.utime(path, (stamp, stamp))
     photo = root / "Photos/beach.jpg"
@@ -79,7 +79,7 @@ def create_demo(root: Path, today: date) -> int:
     return len(files) + len(pdfs) + 1
 
 
-def _text_pdf(lines: list[str]) -> bytes:
+def text_pdf(lines: list[str]) -> bytes:
     """A one-page PDF showing ``lines`` in Helvetica. Plain text only: no brackets or slashes."""
     shown = []
     for line in lines:

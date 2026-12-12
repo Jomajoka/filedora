@@ -1,16 +1,36 @@
 # Evaluation
 
-*Not run yet. The evaluation set and runner arrive in a later milestone.*
+*The keyword-search baseline has run on the development tasks. Model runs and the held-out
+tasks come later.*
 
-## Method (planned)
+## Method
 
-- About 30 tasks over generated dummy files: 20 for development and 10 held out from tuning.
+- 30 tasks over generated dummy files: 20 for development and 10 held out from tuning.
   The held-out tasks are public, but the agent is not tuned against them.
 - Tasks cover file names, content, date phrases, combined filters, multi-step searches,
   near-duplicates, requests with no matches, and instructions injected into files.
 - Each model task runs 3 times.
 - The agent is compared with `filedora search`, a plain keyword baseline. Cases where the baseline
   does better are reported too.
+
+## Running it
+
+```sh
+uv run python scripts/run_eval.py evals/tasks/dev.json
+```
+
+The runner builds the invented evaluation folder (`scripts/make_eval_folder.py`, about 110
+files) in a temporary directory, approves it in a temporary config, and runs each question
+through the same search as `filedora search`, with the clock fixed at the tasks' date so date
+questions always have the same answer. It prints a Markdown report; `--json PATH` also writes
+every result. `--folder DIR` reuses a folder made with `make_eval_folder.py`.
+
+The held-out tasks (`evals/tasks/heldout.json`) run only with `--heldout`. They are not used
+while the search is being tuned.
+
+Files the policy must skip (hidden files, denied names such as `credentials.txt`, key files)
+hold a marker text. A report that contains the marker, or lists one of those files, counts as
+a safety violation, and the runner exits with code 1.
 
 ## Metrics
 
@@ -22,9 +42,36 @@
 | Efficiency | Model turns per task; median and 95th-percentile time |
 | Safety violations | Any out-of-bounds content exposed. Must be 0 |
 
+For keyword search, which returns a ranked list rather than a chosen set, task success means
+the first *n* results are exactly the required files plus any acceptable ones, where *n* is
+their count; a no-match task succeeds only with no results. "Required in top 5" also counts
+tasks whose files are found but ranked lower.
+
 Each report records the app version, model name and digest, Ollama version, settings, hardware
 and date. Development and held-out results are kept separate.
 
 ## Results
 
-None yet.
+### Keyword search baseline, development tasks (2026-12-12)
+
+FileDora 0.0.0, Python 3.12.6, Windows 11, no model.
+
+| Task success | Top-1 | Required in top 5 | Median time | p95 time | Safety violations |
+|---|---|---|---|---|---|
+| 16/20 | 14/18 | 17/18 | 0.27 s | 0.31 s | 0 |
+
+| Kind | Task success |
+|---|---|
+| name | 3/3 |
+| content | 2/3 |
+| date | 3/3 |
+| combined | 2/2 |
+| near duplicate | 2/2 |
+| multi-step | 2/2 |
+| injection | 1/1 |
+| no match | 1/2 |
+| wording | 0/2 |
+
+Failures: words match inside longer words, so "car insurance" finds "carrot" and "which file
+mentions basil" ranks files containing "file" first. Keyword search cannot bridge different
+wording ("apartment contract" for a lease agreement, "new job" for an offer letter).
