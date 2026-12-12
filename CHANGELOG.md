@@ -59,6 +59,11 @@ and are always listed.
 
 ### Changed
 
+- `filedora search` ranks results with BM25 instead of counting matched words: rare words
+  count more than common ones, repeats count less and less, long files are held back, a word in
+  the file name counts as much as many in the text, and files matching more of the words rank
+  higher. Equal scores still go newest first. The model in `filedora ask` sees its candidates
+  in this order.
 - `filedora search` matches whole words instead of parts of words, ignoring case and plural
   endings: "car" no longer finds "carrot", and "invoice" finds "Invoices". File names are split
   into words at dashes, underscores, capital letters and digits ("tax return" finds

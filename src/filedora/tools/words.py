@@ -17,7 +17,9 @@ this way, so a query word containing them matches as a substring instead
 
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 _RUN = re.compile(r"[^\W_]+")
 
@@ -105,6 +107,23 @@ def words_of(text: str) -> frozenset[str]:
     return frozenset(form for _, _, form in word_spans(unicodedata.normalize("NFC", text)))
 
 
+@dataclass(frozen=True)
+class WordStats:
+    """What ranking needs from a text: how often each form appears, and the text's length."""
+
+    counts: Mapping[str, int]
+    """Occurrences of each matching form, whole runs and their parts (see :func:`word_spans`)."""
+    length: int
+    """Words in the text, counting each run of letters and digits once."""
+
+
+def word_stats(text: str) -> WordStats:
+    """Count the matching forms in ``text``, for ranking."""
+    text = unicodedata.normalize("NFC", text)
+    counts = Counter(form for _, _, form in word_spans(text))
+    return WordStats(counts=counts, length=sum(1 for _ in _RUN.finditer(text)))
+
+
 class WordMatcher:
     """Matches search terms against names and text.
 
@@ -130,6 +149,20 @@ class WordMatcher:
         if self._substrings:
             lowered = unicodedata.normalize("NFC", text).lower()
             found.update(term for term, sub in self._substrings.items() if sub in lowered)
+        return found
+
+    def counts(self, stats: WordStats, text: str) -> dict[str, int]:
+        """How often each term found in ``text`` appears in it (``stats`` is its
+        :func:`word_stats`). A phrase counts as often as its rarest word."""
+        found = {}
+        for term, forms in self._forms.items():
+            if count := min(stats.counts.get(form, 0) for form in forms):
+                found[term] = count
+        if self._substrings:
+            lowered = unicodedata.normalize("NFC", text).lower()
+            for term, sub in self._substrings.items():
+                if count := lowered.count(sub):
+                    found[term] = count
         return found
 
     def span(self, line: str, terms: set[str]) -> tuple[int, int] | None:

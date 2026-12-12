@@ -299,13 +299,14 @@ def test_suggested_dates_move_fitting_files_first_without_dropping_others(notes:
 def test_suggested_types_move_fitting_files_first(notes: Path) -> None:
     run = Run([notes], [suggest("spending", extensions=["txt"]), finish()], question="my budget")
 
-    assert run.shown(1) == ["groceries.txt", "budget-2026.md", "old-budget.md"]
+    assert run.shown(1) == ["groceries.txt", "old-budget.md", "budget-2026.md"]
 
 
 def test_without_hints_the_keyword_order_is_kept(notes: Path) -> None:
     run = Run([notes], [suggest("spending"), finish()], question="my budget")
 
-    assert run.shown(1) == ["budget-2026.md", "groceries.txt", "old-budget.md"]
+    # Both budget files match in name and text; the shorter text ranks higher (BM25).
+    assert run.shown(1) == ["old-budget.md", "budget-2026.md", "groceries.txt"]
 
 
 def test_only_the_top_candidates_are_shown_and_only_they_can_be_chosen(notes: Path) -> None:
@@ -320,7 +321,7 @@ def test_only_the_top_candidates_are_shown_and_only_they_can_be_chosen(notes: Pa
         max_candidates=1,
     )
 
-    assert run.shown(1) == ["budget-2026.md"]
+    assert run.shown(1) == ["old-budget.md"]
     assert run.result.status == "no_matches"
     assert run.result.stats.invalid_outputs == 1
     assert error_code(run.sent(2)[-1]) == "unknown_file_id"
@@ -351,7 +352,8 @@ def test_search_again_shows_new_candidates_once(notes: Path) -> None:
     assert result.status == "ok"
     assert [hit.file.name for hit in result.hits] == ["letter.md"]
     assert run.shown(1) == ["internship.md"]
-    assert run.shown(2) == ["letter.md", "internship.md"]  # One word each: newest first.
+    # One word each; internship.md has its word in both name and text.
+    assert run.shown(2) == ["internship.md", "letter.md"]
     retry = run.sent(2)[-1]
     assert (retry.role, retry.tool_name) == ("tool", "search_again")
     assert error_code(run.sent(3)[-1]) == "repeated_call"
