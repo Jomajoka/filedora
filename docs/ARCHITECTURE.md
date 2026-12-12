@@ -101,6 +101,15 @@ trace or verbose output, is capped at 64 MiB per run (files past the cap are rea
 needed) and is dropped when the run ends. Files added or changed during a run are seen by the
 next run.
 
+**Reading ahead on two threads:** a search reads text files through the policy on 2 threads, a
+few files ahead of where it is (`ToolContext.read_texts`), because a first open can wait on the
+disk or on antivirus scanning. Every read goes through the same policy checks. The cache, skip
+reasons and PDFs stay on the search's own thread, in scan order, so results are the same as
+reading one file at a time. When the search stops (done, or past its deadline), reads not yet
+started are cancelled and running ones finish before it returns: no file is read after a
+search ends. The thread count is kept low (`READ_THREADS` in `engine/limits.py`) so a search
+does not load the computer.
+
 **Tracing:** the engine emits one event per model request, with the step number, the tool name,
 the number of arguments, a status and the duration. Events have no free text fields, so they can
 never hold search terms, paths, file text or anything the model wrote.

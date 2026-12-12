@@ -18,7 +18,8 @@ context manager.
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -46,6 +47,9 @@ class ToolLimits:
     """Memory for the text kept per run; files past it are read again when needed."""
     pdf: PdfLimits
     """Limits for PDF files and the PDF worker (``max_file_bytes`` does not apply to PDFs)."""
+    read_threads: int = 1
+    """Threads reading text files ahead of a search (:meth:`ToolContext.read_texts`). Kept low
+    so a search does not load the computer's disk; 1 reads one file at a time."""
 
 
 class FileRegistry:
@@ -99,12 +103,13 @@ class ToolContext:
             )
         return self._scan
 
-    def read_text(self, entry: FileEntry) -> str:
+    def read_text(self, entry: FileEntry, read: Callable[[], str] | None = None) -> str:
         """The file's text, read through the policy at most once per run while it fits the cap.
 
         Raises :class:`FileSkipped` for files over the size limit and for files the policy
         refuses. A refusal is kept, so the file is not tried again in this run. PDF text comes
-        from the PDF worker, which receives only the bytes the policy read.
+        from the PDF worker, which receives only the bytes the policy read. ``read`` (from
+        :meth:`read_texts`) gives the result of a policy read already started for a text file.
         """
         is_pdf = extension_of(entry.path) == "pdf"
         max_bytes = self.limits.pdf.max_pdf_bytes if is_pdf else self.limits.max_file_bytes
@@ -118,6 +123,8 @@ class ToolContext:
         try:
             if is_pdf:
                 text = self._pdf_text(entry)
+            elif read is not None:
+                text = read()
             else:
                 text = self.policy.read_text(entry, max_bytes=max_bytes)
         except FileSkipped as e:
@@ -128,6 +135,61 @@ class ToolContext:
             self._texts[entry] = text
             self._cached_text_bytes += size
         return text
+
+    def read_texts(
+        self, entries: Sequence[FileEntry], extensions: frozenset[str]
+    ) -> Generator[tuple[FileEntry, str | FileSkipped | None]]:
+        """Each of ``entries`` in order, with its text, why it was skipped, or ``None`` when its
+        extension is not in ``extensions`` (so it has no text to search).
+
+        Text files not yet kept are read through the policy on ``limits.read_threads`` threads,
+        a few files ahead of the caller; everything else (the cache, skip reasons, PDFs) happens
+        on the caller's thread, in order, exactly as :meth:`read_text`. When the caller stops
+        early, reads not yet started are cancelled and those running finish before this returns,
+        so no file is read after the caller is done. Close the iterator to stop early. Stops
+        before reading anything more once the run's deadline has passed.
+        """
+        threads = self.limits.read_threads
+        pool = (
+            ThreadPoolExecutor(threads, thread_name_prefix="filedora-read") if threads > 1 else None
+        )
+        pending: dict[int, Future[str]] = {}
+        ahead = 0
+
+        def worth_reading(entry: FileEntry) -> bool:
+            extension = extension_of(entry.path)
+            return (
+                extension in extensions
+                and extension != "pdf"
+                and entry not in self._texts
+                and entry.size_bytes <= self.limits.max_file_bytes
+            )
+
+        try:
+            for i, entry in enumerate(entries):
+                if self.deadline is not None and self.monotonic() >= self.deadline:
+                    return
+                while pool is not None and ahead < min(len(entries), i + threads * 8):
+                    if worth_reading(entries[ahead]):
+                        pending[ahead] = pool.submit(
+                            self.policy.read_text,
+                            entries[ahead],
+                            max_bytes=self.limits.max_file_bytes,
+                        )
+                    ahead += 1
+                if extension_of(entry.path) not in extensions:
+                    yield entry, None
+                    continue
+                future = pending.pop(i, None)
+                try:
+                    text = self.read_text(entry, future.result if future is not None else None)
+                except FileSkipped as e:
+                    yield entry, e
+                else:
+                    yield entry, text
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
 
     def text_words(self, entry: FileEntry, text: str) -> WordStats:
         """The words of ``text``, the text :meth:`read_text` gave for ``entry``, counted for

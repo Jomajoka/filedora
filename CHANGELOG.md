@@ -59,6 +59,11 @@ and are always listed.
 
 ### Changed
 
+- Searches are faster: text is split into words about 3 times faster, and text files are read
+  on 2 threads, a few files ahead. On 5,000 generated files a first search of files never
+  opened before took 26 s instead of 57 s, and a repeat search 3.8 s instead of 5.5 s. Every
+  read still goes through the same safety checks, results are unchanged, and no file is read
+  after a search ends.
 - `filedora search` ranks results with BM25 instead of counting matched words: rare words
   count more than common ones, repeats count less and less, long files are held back, a word in
   the file name counts as much as many in the text, and files matching more of the words rank

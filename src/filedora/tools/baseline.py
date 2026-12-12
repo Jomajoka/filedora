@@ -18,6 +18,7 @@ save yesterday" finds anything.
 import math
 import os
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
@@ -71,44 +72,45 @@ def keyword_search(
     examined = 0
     total_length = 0
     texts = 0
-    for entry in scan.entries:
-        if ctx.deadline is not None and ctx.monotonic() >= ctx.deadline:
-            timed_out = True
-            break
-        examined += 1
-        if dates is not None and _modified_day(ctx, entry) in dates:
-            in_dates.add(entry)
-        in_name = matcher.found(words_of(entry.name), entry.name)
-        text_counts: dict[str, int] = {}
-        length = 0
-        text = ""
-        if extension_of(entry.path) in TEXT_EXTENSIONS:
-            try:
-                text = ctx.read_text(entry)
-            except FileSkipped as e:
-                skipped[e.reason] += 1
-            else:
+    with closing(ctx.read_texts(scan.entries, TEXT_EXTENSIONS)) as read:
+        for entry, content in read:
+            if ctx.deadline is not None and ctx.monotonic() >= ctx.deadline:
+                timed_out = True
+                break
+            examined += 1
+            if dates is not None and _modified_day(ctx, entry) in dates:
+                in_dates.add(entry)
+            in_name = matcher.found(words_of(entry.name), entry.name)
+            text_counts: dict[str, int] = {}
+            length = 0
+            text = ""
+            if isinstance(content, FileSkipped):
+                skipped[content.reason] += 1
+            elif content is not None:
+                text = content
                 stats = ctx.text_words(entry, text)
                 text_counts = matcher.counts(stats, text)
                 length = stats.length
                 total_length += length
                 texts += 1
-        if not in_name and not text_counts:
-            continue
-        in_text = set(text_counts)
-        matched_on: tuple[MatchedOn, ...] = (
-            *(("name",) if in_name else ()),
-            *(("text",) if in_text else ()),
-        )
-        # Keep only the snippets, not the whole text, for every file that matched.
-        snippets = make_snippets(
-            text,
-            sorted(in_text),
-            max_snippets=ctx.limits.max_snippets,
-            max_chars=ctx.limits.max_snippet_chars,
-            find=partial(matcher.span, terms=in_text),
-        )
-        found.append(_Match(entry, in_name, text_counts, length, matched_on, tuple(snippets)))
+            if not in_name and not text_counts:
+                continue
+            in_text = set(text_counts)
+            matched_on: tuple[MatchedOn, ...] = (
+                *(("name",) if in_name else ()),
+                *(("text",) if in_text else ()),
+            )
+            # Keep only the snippets, not the whole text, for every file that matched.
+            snippets = make_snippets(
+                text,
+                sorted(in_text),
+                max_snippets=ctx.limits.max_snippets,
+                max_chars=ctx.limits.max_snippet_chars,
+                find=partial(matcher.span, terms=in_text),
+            )
+            found.append(_Match(entry, in_name, text_counts, length, matched_on, tuple(snippets)))
+    if examined < len(scan.entries):
+        timed_out = True  # The deadline passed before every file was examined.
 
     _score(found, examined, total_length / texts if texts else 0.0, len(words))
     found.sort(
