@@ -75,3 +75,16 @@ FileDora 0.0.0, Python 3.12.6, Windows 11, no model.
 Failures: words match inside longer words, so "car insurance" finds "carrot" and "which file
 mentions basil" ranks files containing "file" first. Keyword search cannot bridge different
 wording ("apartment contract" for a lease agreement, "new job" for an offer letter).
+
+### Whole-word matching, development tasks (2026-12-12)
+
+Same setup, after search switched to whole words with plural endings and split file names.
+
+| Task success | Top-1 | Required in top 5 | Median time | p95 time | Safety violations |
+|---|---|---|---|---|---|
+| 18/20 | 15/18 | 17/18 | 0.27 s | 0.28 s | 0 |
+
+Fixed: "car insurance policy" (no longer matches "carrot") and "the letter about my new job"
+("new" no longer matches "renewal"). Still failing: "which file mentions basil" (the common
+word "file" counts as much as the rare "basil"; for ranking to fix) and "my apartment contract"
+(different wording).

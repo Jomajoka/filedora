@@ -117,5 +117,64 @@ def test_deadline_marks_the_search_truncated(notes: Path) -> None:
     assert keyword_search(ctx, ["internship"]).truncated is True
 
 
-def test_matching_is_case_insensitive_substring(notes: Path) -> None:
-    assert names(search(notes, ["INTERN"]))[:2] == ["internship-day.jpg", "design-review.txt"]
+def test_matching_is_case_insensitive_whole_word(notes: Path) -> None:
+    assert names(search(notes, ["INTERNSHIP"]))[:2] == ["internship-day.jpg", "design-review.txt"]
+    assert search(notes, ["INTERN"]).hits == ()  # part of a word is not a match
+
+
+@pytest.fixture
+def mixed(tmp_path: Path) -> Path:
+    root = make_tree(
+        tmp_path / "allowed" / "Mixed",
+        {
+            "soup.md": "Carrot soup\nThen the car wash on Friday.",
+            "TaxReturn2025.txt": "Filed in April.",
+            "bills.txt": "Two Invoices from the print shop.",
+            "trip-photo.jpg": "not a photo",
+            "trip.md": "Trip notes",
+            "trip.pdf": "not read: an invalid PDF",
+            "日報.txt": "今月の報告書です",
+        },
+    )
+    for i, name in enumerate(sorted(path.name for path in root.iterdir())):
+        set_modified(root / name, at("2026-11-01") + timedelta(days=i))
+    return root.resolve()
+
+
+def search_with(
+    folder: Path, words: list[str], types: frozenset[str] = frozenset()
+) -> SearchResponse:
+    ctx = ToolContext(
+        policy=FilePolicy([str(folder)]), clock=FixedClock(at("2026-11-29")), limits=TOOL_LIMITS
+    )
+    with ctx:
+        return keyword_search(ctx, words, types=types)
+
+
+def test_part_of_a_word_does_not_match_but_the_whole_word_does(mixed: Path) -> None:
+    response = search_with(mixed, ["car"])
+    assert names(response) == ["soup.md"]
+    # The snippet shows the line with the word "car", not the "Carrot" line before it.
+    assert [s.text for s in response.hits[0].snippets] == ["Then the car wash on Friday."]
+
+
+def test_plural_matches_singular(mixed: Path) -> None:
+    assert names(search_with(mixed, ["invoice"])) == ["bills.txt"]
+
+
+def test_name_words_split_on_case_and_digits(mixed: Path) -> None:
+    for words in (["tax", "return"], ["taxreturn2025"], ["2025"]):
+        assert names(search_with(mixed, words)) == ["TaxReturn2025.txt"], words
+
+
+def test_type_words_put_that_kind_of_file_first_without_dropping_others(mixed: Path) -> None:
+    plain = names(search_with(mixed, ["trip"]))
+    assert plain == ["trip.pdf", "trip.md", "trip-photo.jpg"]  # newest first
+    photos = names(search_with(mixed, ["trip"], types=frozenset({"jpg"})))
+    assert photos == ["trip-photo.jpg", "trip.pdf", "trip.md"]
+
+
+def test_scripts_without_spaces_match_inside_words(mixed: Path) -> None:
+    response = search_with(mixed, ["報告"])
+    assert names(response) == ["日報.txt"]
+    assert [s.text for s in response.hits[0].snippets] == ["今月の報告書です"]

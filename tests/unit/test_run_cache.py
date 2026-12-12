@@ -24,6 +24,7 @@ from filedora.tools.context import ToolContext, ToolLimits
 from filedora.tools.read import read_file
 from filedora.tools.schemas import ReadFileArgs, SearchFilesArgs, SearchTextArgs, parse_args
 from filedora.tools.search import search_files, search_text
+from filedora.tools.words import words_of
 from filedora.types import ReadResponse, SearchResponse, ToolError
 from tests.fixtures import make_tree
 
@@ -197,3 +198,28 @@ def test_an_agent_run_scans_once_and_reads_each_file_once(notes: Path) -> None:
     assert result.status == "ok"
     assert policy.scans == 1
     assert set(policy.reads.values()) == {1}
+
+
+def test_each_text_is_split_into_words_once_per_run(
+    notes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    splits: Counter[str] = Counter()
+
+    def counting(text: str) -> frozenset[str]:
+        splits[text] += 1
+        return words_of(text)
+
+    monkeypatch.setattr("filedora.tools.context.words_of", counting)
+    ctx, _ = context(notes)
+    first = keyword_search(ctx, ["budget", "rent"])
+    again = keyword_search(ctx, ["dal", "rent"])
+    assert first.hits and again.hits
+    assert splits
+    assert set(splits.values()) == {1}
+
+
+def test_words_past_the_cap_are_split_again_with_the_same_results(notes: Path) -> None:
+    ctx, _ = context(notes, replace(TOOL_LIMITS, max_cached_text_bytes=0))
+    first = keyword_search(ctx, ["rent"])
+    assert keyword_search(ctx, ["rent"]) == first
+    assert ctx.cached_text_bytes == 0

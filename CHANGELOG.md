@@ -59,6 +59,13 @@ and are always listed.
 
 ### Changed
 
+- `filedora search` matches whole words instead of parts of words, ignoring case and plural
+  endings: "car" no longer finds "carrot", and "invoice" finds "Invoices". File names are split
+  into words at dashes, underscores, capital letters and digits ("tax return" finds
+  `TaxReturn2025.txt`). Words such as "pdf", "photos" or "notes" put files of that kind first,
+  without dropping others. Languages written without spaces between words (such as Chinese,
+  Japanese and Thai) still match parts of words. Phrases the model suggests in `filedora ask`
+  match when the file has all of their words.
 - Searches for one question now share a single scan of the approved folders and read each file
   at most once. The text is kept in memory only (up to 64 MiB) and dropped when the question
   ends. Repeated searches in a question are much faster; files added during a question are
