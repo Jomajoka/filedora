@@ -151,7 +151,8 @@ files; cloud models; plugins; a graphical app. See [SECURITY.md](SECURITY.md) fo
 
 ## Evaluation
 
-Not run yet. Method and results will be in [docs/EVALUATION.md](docs/EVALUATION.md).
+The keyword-search baseline (no model) is in [docs/EVALUATION.md](docs/EVALUATION.md), with
+how to run it. Model results come later.
 
 ## Contributing
 

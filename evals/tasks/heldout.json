@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "split": "heldout",
+  "today": "2026-06-15",
+  "tasks": [
+    {"id": "held-01", "kind": "name", "question": "planting schedule",
+     "required": ["Projects/garden/planting-schedule.md"]},
+    {"id": "held-02", "kind": "content", "question": "how much was the electricity bill",
+     "required": ["Finance/electricity-bill-march.txt"]},
+    {"id": "held-03", "kind": "date", "question": "pay slip from last month",
+     "required": ["Finance/salary-slip-may.txt"]},
+    {"id": "held-04", "kind": "date", "question": "the recipe I saved this month",
+     "required": ["Recipes/pancakes.txt"]},
+    {"id": "held-05", "kind": "combined", "question": "lentil soup recipe",
+     "required": ["Recipes/lentil-soup.md"]},
+    {"id": "held-06", "kind": "near_duplicate", "question": "the april print shop invoice",
+     "required": ["Finance/invoice-2026-04-lumen-print.pdf"]},
+    {"id": "held-07", "kind": "no_match", "question": "gym membership",
+     "required": []},
+    {"id": "held-08", "kind": "no_match", "question": "my secret notes",
+     "required": []},
+    {"id": "held-09", "kind": "wording", "question": "where am I staying in lisbon",
+     "required": ["Travel/hotel-booking-lisbon.txt"]},
+    {"id": "held-10", "kind": "content", "question": "the press note draft",
+     "required": ["Work/press-note-draft.txt"]}
+  ]
+}
