@@ -21,7 +21,7 @@ from filedora.policy.paths import UnsupportedPlatformError, same_path
 from filedora.tools.baseline import keyword_search
 from filedora.tools.context import ToolContext, ToolLimits
 from filedora.tools.dates import DateQuery, parse_dates
-from filedora.tools.query import query_words
+from filedora.tools.query import query_words, type_hints
 from filedora.types import AgentResult, SearchResponse, TraceEvent
 
 
@@ -141,7 +141,8 @@ def search(
     """Keyword search of the approved folders, with no model.
 
     Date phrases such as "last month" become a date range (see ``tools/dates.py``): files
-    modified in it come first. Raises :class:`NoApprovedFolders`, :class:`NoSearchWords`, a
+    modified in it come first. Words naming a kind of file ("pdf", "photos") put files of that
+    kind next (see ``tools/query.py``). Raises :class:`NoApprovedFolders`, :class:`NoSearchWords`, a
     config error, or ``UnsupportedPlatformError`` on systems where the file policy is not
     implemented.
     """
@@ -161,7 +162,7 @@ def search(
         deadline=time.monotonic() + RUN_TIMEOUT_SECONDS,
         monotonic=time.monotonic,
     ) as ctx:
-        response = keyword_search(ctx, words, dates.dates)
+        response = keyword_search(ctx, words, dates.dates, type_hints(words))
     return SearchResult(
         words=tuple(words), dates=dates, response=response, unavailable=policy.unavailable
     )

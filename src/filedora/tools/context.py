@@ -5,9 +5,10 @@ their limits here instead of importing them, so ``tools/`` never depends on ``en
 
 The context also keeps what the run has seen: the first scan of the approved folders, and the
 text of each file read through the policy (or why it was skipped). Later searches in the same
-run reuse them instead of walking the folders and reading the files again. The text stays in
-memory only, up to ``ToolLimits.max_cached_text_bytes``, and goes when the run ends. Files added
-during a run are seen by the next run.
+run reuse them instead of walking the folders and reading the files again, and so do the words
+each text is split into for matching. The text and words stay in memory only, up to
+``ToolLimits.max_cached_text_bytes``, and goes when the run ends. Files added during a run are
+seen by the next run.
 
 PDF text comes from a PDF worker process (:mod:`filedora.documents.pdf`), started on the first
 PDF of the run. Whoever creates the context must close it, which stops the worker: use it as a
@@ -25,6 +26,7 @@ from types import TracebackType
 from filedora.clock import Clock
 from filedora.documents.pdf import PdfExtractor, PdfLimits
 from filedora.policy.access import FileEntry, FilePolicy, FileSkipped, ScanResult, SkipReason
+from filedora.tools.words import words_of
 from filedora.types import FileRecord
 
 
@@ -82,6 +84,7 @@ class ToolContext:
     monotonic: Callable[[], float] = time.monotonic
     _scan: ScanResult | None = field(default=None, init=False, repr=False)
     _texts: dict[FileEntry, str | SkipReason] = field(default_factory=dict, init=False, repr=False)
+    _words: dict[FileEntry, frozenset[str]] = field(default_factory=dict, init=False, repr=False)
     _cached_text_bytes: int = field(default=0, init=False, repr=False)
     _pdf: PdfExtractor | None = field(default=None, init=False, repr=False)
 
@@ -126,6 +129,20 @@ class ToolContext:
             self._cached_text_bytes += size
         return text
 
+    def text_words(self, entry: FileEntry, text: str) -> frozenset[str]:
+        """The matching forms of the words in ``text``, the text :meth:`read_text` gave for
+        ``entry``. Kept for the run while the text is kept, and counted in the same cap."""
+        kept = self._words.get(entry)
+        if kept is not None:
+            return kept
+        words = words_of(text)
+        if isinstance(self._texts.get(entry), str):
+            size = sys.getsizeof(words) + sum(sys.getsizeof(word) for word in words)
+            if self._cached_text_bytes + size <= self.limits.max_cached_text_bytes:
+                self._words[entry] = words
+                self._cached_text_bytes += size
+        return words
+
     def _pdf_text(self, entry: FileEntry) -> str:
         data = self.policy.read_bytes(entry, max_bytes=self.limits.pdf.max_pdf_bytes)
         if self._pdf is None:
@@ -151,7 +168,7 @@ class ToolContext:
 
     @property
     def cached_text_bytes(self) -> int:
-        """Memory used by the text kept in this run."""
+        """Memory used by the text, and the words of each text, kept in this run."""
         return self._cached_text_bytes
 
     def record(self, entry: FileEntry) -> FileRecord:
