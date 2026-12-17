@@ -2,7 +2,7 @@
 
 import pytest
 
-from filedora.tools.query import STOP_WORDS, query_words
+from filedora.tools.query import STOP_WORDS, TYPE_WORDS, query_words, type_hints
 
 
 @pytest.mark.parametrize(
@@ -44,3 +44,27 @@ def test_query_words(query: str, expected: list[str]) -> None:
 
 def test_stop_words_are_immutable() -> None:
     assert isinstance(STOP_WORDS, frozenset)
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (["trip", "photos"], {"jpg", "png"}),
+        (["lisbon", "ticket", "pdf"], {"pdf"}),
+        (["meeting", "notes"], {"txt", "md"}),
+        (["budget", "spreadsheet"], {"csv", "xlsx"}),
+    ],
+)
+def test_type_words_name_extensions(words: list[str], expected: set[str]) -> None:
+    assert expected <= type_hints(words)
+
+
+def test_no_type_words_means_no_types() -> None:
+    assert type_hints(["budget", "lisbon"]) == frozenset()
+    assert type_hints([]) == frozenset()
+
+
+def test_type_words_and_extensions_are_lowercase() -> None:
+    for word, extensions in TYPE_WORDS.items():
+        assert word == word.lower()
+        assert all(ext == ext.lower() and not ext.startswith(".") for ext in extensions)

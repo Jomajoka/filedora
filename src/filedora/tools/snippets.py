@@ -2,7 +2,7 @@
 
 import bisect
 import itertools
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -58,11 +58,14 @@ def make_snippets(
     *,
     max_snippets: int = 3,
     max_chars: int = 200,
+    find: Callable[[str], tuple[int, int] | None] | None = None,
 ) -> list[Snippet]:
     """Return the first matching lines as short, 1-based snippets.
 
-    Matching uses literal, case-insensitive substrings. Only LF separates lines;
-    CRLF and CR are normalized first so line numbers remain predictable.
+    Matching uses literal, case-insensitive substrings of ``terms``, unless ``find`` is given:
+    then ``find(line)`` returns where the match is in the line (or ``None``) and ``terms`` only
+    needs to be non-empty. Only LF separates lines; CRLF and CR are normalized first so line
+    numbers remain predictable.
     """
     non_empty_terms = [term.lower() for term in terms if term]
     if not non_empty_terms or max_snippets <= 0 or not text:
@@ -73,6 +76,15 @@ def make_snippets(
 
     for line_number, raw_line in enumerate(normalized_text.split("\n"), start=1):
         line = raw_line.strip()
+        if find is not None:
+            span = find(line)
+            if span is not None:
+                snippets.append(
+                    Snippet(line_number=line_number, text=_shorten_line(line, *span, max_chars))
+                )
+                if len(snippets) >= max_snippets:
+                    break
+            continue
         lowered_line = line.lower()
 
         match_positions = [

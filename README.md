@@ -87,6 +87,14 @@ month)`. If no file has any of the other words, the files modified in those date
 To try it, make a demo folder without `--today`, so its files are dated around today, then run
 `uv run filedora search packing this month`.
 
+Searches match whole words, ignoring case and plural endings: `invoice` finds "Invoices", but
+`car` doesn't find "carrot". Words in file names are split at dashes, underscores, capital
+letters and digits, so `tax return` finds `TaxReturn2025.txt`. Words such as `pdf`, `photos` or
+`notes` put files of that kind first. Results are ranked so that rare words count more than
+common ones ("basil" more than "file"), a word in a file's name counts more than a mention in
+its text, and files matching more of your words come first. In Chinese, Japanese, Thai and other languages written
+without spaces between words, a search word matches anywhere in the text.
+
 When you're done, run `uv run filedora folders remove ./filedora-demo`.
 
 ### Asking the model
@@ -151,7 +159,8 @@ files; cloud models; plugins; a graphical app. See [SECURITY.md](SECURITY.md) fo
 
 ## Evaluation
 
-Not run yet. Method and results will be in [docs/EVALUATION.md](docs/EVALUATION.md).
+The keyword-search baseline (no model) is in [docs/EVALUATION.md](docs/EVALUATION.md), with
+how to run it. Model results come later.
 
 ## Contributing
 

@@ -59,6 +59,23 @@ and are always listed.
 
 ### Changed
 
+- Searches are faster: text is split into words about 3 times faster, and text files are read
+  on 2 threads, a few files ahead. On 5,000 generated files a first search of files never
+  opened before took 26 s instead of 57 s, and a repeat search 3.8 s instead of 5.5 s. Every
+  read still goes through the same safety checks, results are unchanged, and no file is read
+  after a search ends.
+- `filedora search` ranks results with BM25 instead of counting matched words: rare words
+  count more than common ones, repeats count less and less, long files are held back, a word in
+  the file name counts as much as many in the text, and files matching more of the words rank
+  higher. Equal scores still go newest first. The model in `filedora ask` sees its candidates
+  in this order.
+- `filedora search` matches whole words instead of parts of words, ignoring case and plural
+  endings: "car" no longer finds "carrot", and "invoice" finds "Invoices". File names are split
+  into words at dashes, underscores, capital letters and digits ("tax return" finds
+  `TaxReturn2025.txt`). Words such as "pdf", "photos" or "notes" put files of that kind first,
+  without dropping others. Languages written without spaces between words (such as Chinese,
+  Japanese and Thai) still match parts of words. Phrases the model suggests in `filedora ask`
+  match when the file has all of their words.
 - Searches for one question now share a single scan of the approved folders and read each file
   at most once. The text is kept in memory only (up to 64 MiB) and dropped when the question
   ends. Repeated searches in a question are much faster; files added during a question are
