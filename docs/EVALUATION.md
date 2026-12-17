@@ -135,3 +135,19 @@ Threads help only when reading waits (cold); once files are cached they change l
 threads would make cold searches faster still, but 2 are used so a search does not load the
 computer. The rest of a warm search is mostly word splitting and the file policy's checks on
 each read.
+
+### Repeated words and path comparisons (2026-12-17)
+
+Windows 11, Python 3.12.6, two reader threads. Both versions searched the same 2,000 generated
+files (2.9 MB, seed 0) after one initial read. Times are medians of four runs per version in
+fresh processes, alternating which version ran first in each pair.
+
+| Version | Warm | Cached |
+|---|---:|---:|
+| Before (`79d7d84`) | 1.282 s | 0.072 s |
+| After | 0.898 s | 0.065 s |
+
+The warm search took 30% less time. The benchmark repeats a small vocabulary, so counting
+identical spellings before splitting them may help less on files with many unique words.
+Exact path components can now match without case normalization. All filesystem checks still
+run. The development evaluation stayed at 19/20 with 0 safety violations.

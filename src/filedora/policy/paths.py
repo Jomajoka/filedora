@@ -44,11 +44,15 @@ def normalized_parts(path: PurePath) -> tuple[str, ...]:
 
 def same_path(a: PurePath, b: PurePath) -> bool:
     """True if both paths name the same location (lexically; neither is resolved)."""
-    return normalized_parts(a) == normalized_parts(b)
+    if len(a.parts) != len(b.parts):
+        return False
+    return a.parts == b.parts or normalized_parts(a) == normalized_parts(b)
 
 
 def is_within(child: PurePath, parent: PurePath) -> bool:
     """True if ``child`` is ``parent`` or lies below it, comparing whole components."""
+    if child.parts[: len(parent.parts)] == parent.parts:
+        return True
     child_parts = normalized_parts(child)
     parent_parts = normalized_parts(parent)
     return child_parts[: len(parent_parts)] == parent_parts

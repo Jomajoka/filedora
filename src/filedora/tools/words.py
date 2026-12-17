@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import batched
 
 _RUN = re.compile(r"[^\W_]+")
 
@@ -101,19 +102,23 @@ def _one_part(run: str) -> bool:
     )
 
 
+def _split_parts(run: str) -> list[str]:
+    """Only the extra parts to emit alongside a whole run."""
+    if _one_part(run):
+        return []
+    pieces = list(_parts(run))
+    return pieces if len(pieces) > 1 else []
+
+
 def word_spans(text: str) -> Iterator[tuple[int, int, str]]:
     """Every word in ``text``: its start, end and matching form. Whole runs come first."""
     for match in _RUN.finditer(text):
         run = match.group()
         yield match.start(), match.end(), word_form(run.lower())
-        if _one_part(run):
-            continue
-        pieces = list(_parts(run))
-        if len(pieces) > 1:
-            offset = match.start()
-            for piece in pieces:
-                yield offset, offset + len(piece), word_form(piece.lower())
-                offset += len(piece)
+        offset = match.start()
+        for piece in _split_parts(run):
+            yield offset, offset + len(piece), word_form(piece.lower())
+            offset += len(piece)
 
 
 def words_of(text: str) -> frozenset[str]:
@@ -134,8 +139,18 @@ class WordStats:
 def word_stats(text: str) -> WordStats:
     """Count the matching forms in ``text``, for ranking."""
     text = unicodedata.normalize("NFC", text)
-    counts = Counter(form for _, _, form in word_spans(text))
-    return WordStats(counts=counts, length=sum(1 for _ in _RUN.finditer(text)))
+    # Split each distinct spelling once per batch. Bound temporary storage even
+    # for files full of unique IDs. Case matters here (XMLFile vs xmlfile).
+    runs = (match.group() for match in _RUN.finditer(text))
+    length = 0
+    counts: Counter[str] = Counter()
+    for batch in batched(runs, 1024):
+        length += len(batch)
+        for run, frequency in Counter(batch).items():
+            counts[word_form(run.lower())] += frequency
+            for piece in _split_parts(run):
+                counts[word_form(piece.lower())] += frequency
+    return WordStats(counts=counts, length=length)
 
 
 class WordMatcher:
@@ -187,6 +202,8 @@ class WordMatcher:
             if form in forms:
                 best = (start, end)
                 break
+        if not self._substrings:
+            return best
         lowered = line.lower()
         if len(lowered) == len(line):  # Positions in the lowercased line are valid in ``line``.
             for term in terms:
