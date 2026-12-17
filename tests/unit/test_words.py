@@ -2,10 +2,18 @@
 
 import random
 import re
+from collections import Counter
 
 import pytest
 
-from filedora.tools.words import WordMatcher, needs_substring, word_form, word_spans, words_of
+from filedora.tools.words import (
+    WordMatcher,
+    needs_substring,
+    word_form,
+    word_spans,
+    word_stats,
+    words_of,
+)
 
 
 @pytest.mark.parametrize(
@@ -147,6 +155,13 @@ def _reference_spans(text: str) -> list[tuple[int, int, str]]:
                 spans.append((offset, offset + len(piece), word_form(piece.lower())))
                 offset += len(piece)
     return spans
+
+
+@pytest.mark.parametrize("text", ["", "XMLFile xmlfile XMLFile v2v2 policies policy " * 400])
+def test_ranking_counts_match_spans_across_batches(text: str) -> None:
+    stats = word_stats(text)
+    assert stats.length == len(text.split())
+    assert stats.counts == Counter(form for _, _, form in _reference_spans(text))
 
 
 def test_quick_splitting_gives_the_same_words_as_the_character_loop() -> None:
